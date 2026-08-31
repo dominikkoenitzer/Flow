@@ -149,6 +149,5 @@ FLOW is intended for legitimate automation of repetitive tasks. You are responsi
 
 ## Author
 
-**dominikkoenitzer**, software engineer in Zürich, Switzerland.
+Built and written by [@dominikkoenitzer](https://github.com/dominikkoenitzer).
 
-[portfolio-izanagi.vercel.app](https://portfolio-izanagi.vercel.app) · [CV](https://portfolio-izanagi.vercel.app/cv) · [@dominikkoenitzer](https://github.com/dominikkoenitzer) · [dominikkoenitzer@users.noreply.github.com](mailto:dominikkoenitzer@users.noreply.github.com)
