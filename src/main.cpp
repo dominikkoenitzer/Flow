@@ -12,6 +12,7 @@
 #include "Settings.h"
 #include "Hotkeys.h"
 #include "LaunchArgs.h"
+#include "MessageFilter.h"
 #include "Shortcut.h"
 #include "StartupLock.h"
 #include "ui/Buttons.h"
@@ -1272,6 +1273,8 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int nCmdShow) {
         }
     }
     DragAcceptFiles(g_app.hwnd, TRUE);  // accept .rec files dropped onto the window
+    // FLOW runs elevated, so a drop from a normal Explorer needs these let through.
+    for (UINT msg : DROP_MESSAGES) ChangeWindowMessageFilterEx(g_app.hwnd, msg, MSGFLT_ALLOW, NULL);
 
     g_app.engine = new FlowEngine();
 
