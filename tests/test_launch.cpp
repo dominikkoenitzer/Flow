@@ -28,6 +28,11 @@ TEST_CASE("No arguments open FLOW as usual") {
     CHECK(args.macro.empty());
 }
 
+TEST_CASE("The program name is never read as --play") {
+    CHECK_FALSE(parse({ L"--play", L"a.rec" }).play);
+    CHECK_FALSE(parse({ L"--play" }).invalid);
+}
+
 TEST_CASE("--play takes the next argument as the file, spaces and all") {
     const LaunchArgs args = parse({ L"FLOW.exe", L"--play", L"C:\\My Macros\\farm loop.rec" });
     CHECK(args.play);
@@ -41,6 +46,17 @@ TEST_CASE("Other arguments are ignored") {
     CHECK(args.macro == L"a.rec");
     CHECK_FALSE(parse({ L"FLOW.exe", L"a.rec" }).play);
     CHECK_FALSE(parse({ L"FLOW.exe", L"--PLAY", L"a.rec" }).play);
+}
+
+TEST_CASE("Only an exact --play counts") {
+    CHECK_FALSE(parse({ L"FLOW.exe", L"--playlist", L"a.rec" }).play);
+}
+
+TEST_CASE("Only the first --play counts") {
+    const LaunchArgs args = parse({ L"FLOW.exe", L"--play", L"a.rec", L"--play", L"b.rec" });
+    CHECK(args.macro == L"a.rec");
+    CHECK_FALSE(parse({ L"FLOW.exe", L"--play", L"a.rec", L"--play" }).invalid);
+    CHECK_FALSE(parse({ L"FLOW.exe", L"--play", L"", L"--play", L"b.rec" }).play);
 }
 
 TEST_CASE("--play without a file is invalid") {
