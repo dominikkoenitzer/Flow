@@ -324,6 +324,15 @@ public:
  */
 double PlaybackGapUs(ULONGLONG gapUs, double speed, HumanizationEngine* humanizer);
 
+/**
+ * @brief What playback hands SendInput for one recorded event
+ * @param event The recorded event
+ * @param desktop The virtual desktop, in screen pixels
+ * @return The input to send. A mouse event goes to its recorded position, so
+ *         a click lands where it was recorded wherever the pointer is.
+ */
+INPUT PlaybackInput(const InputEvent& event, const RECT& desktop);
+
 // ---- auto-clicker options ----
 
 /** @brief The button the auto-clicker presses; the value is what settings store */

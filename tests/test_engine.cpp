@@ -290,3 +290,67 @@ TEST_CASE("Negative jitter never shortens a wait below a millisecond") {
     flow::HumanizationEngine humanizer(-50.0, 0.0);
     CHECK(flow::PlaybackGapUs(2000, 1.0, &humanizer) == doctest::Approx(1000.0));
 }
+
+TEST_CASE("Every mouse event plays at its recorded position, not where the pointer is") {
+    // Recorded with the pointer resting on a button: the click comes with no move before it.
+    using Type = flow::InputEvent::Type;
+    const RECT desktop = { -1920, 0, 1920, 1080 };   // a second monitor left of the main one
+    flow::InputEvent move;
+    move.type = Type::MOUSE_MOVE;
+    move.screenCoords = { -300, 400 };
+    const INPUT moved = flow::PlaybackInput(move, desktop);
+
+    const Type mouse[] = { Type::MOUSE_LEFT_DOWN, Type::MOUSE_LEFT_UP, Type::MOUSE_RIGHT_DOWN,
+                           Type::MOUSE_RIGHT_UP, Type::MOUSE_MIDDLE_DOWN, Type::MOUSE_MIDDLE_UP,
+                           Type::MOUSE_X1_DOWN, Type::MOUSE_X1_UP, Type::MOUSE_X2_DOWN,
+                           Type::MOUSE_X2_UP, Type::MOUSE_WHEEL, Type::MOUSE_HWHEEL };
+    for (Type type : mouse) {
+        CAPTURE(static_cast<int>(type));
+        flow::InputEvent event = move;
+        event.type = type;
+        const INPUT input = flow::PlaybackInput(event, desktop);
+        const DWORD at = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK;
+        CHECK(input.type == INPUT_MOUSE);
+        CHECK((input.mi.dwFlags & at) == at);
+        CHECK(input.mi.dx == moved.mi.dx);
+        CHECK(input.mi.dy == moved.mi.dy);
+    }
+}
+
+TEST_CASE("A positioned click still presses the recorded button") {
+    using Type = flow::InputEvent::Type;
+    const RECT desktop = { 0, 0, 1920, 1080 };
+    flow::InputEvent event;
+    event.screenCoords = { 1919, 1079 };
+
+    event.type = Type::MOUSE_RIGHT_DOWN;
+    INPUT input = flow::PlaybackInput(event, desktop);
+    CHECK((input.mi.dwFlags & MOUSEEVENTF_RIGHTDOWN) != 0);
+    CHECK((input.mi.dwFlags & (MOUSEEVENTF_LEFTDOWN | MOUSEEVENTF_RIGHTUP)) == 0);
+    CHECK(input.mi.dx == 65535);
+    CHECK(input.mi.dy == 65535);
+
+    event.type = Type::MOUSE_X2_UP;
+    input = flow::PlaybackInput(event, desktop);
+    CHECK((input.mi.dwFlags & MOUSEEVENTF_XUP) != 0);
+    CHECK(input.mi.mouseData == XBUTTON2);
+
+    event.type = Type::MOUSE_WHEEL;
+    event.mouseData = -WHEEL_DELTA;
+    input = flow::PlaybackInput(event, desktop);
+    CHECK((input.mi.dwFlags & MOUSEEVENTF_WHEEL) != 0);
+    CHECK(static_cast<LONG>(input.mi.mouseData) == -WHEEL_DELTA);
+}
+
+TEST_CASE("A key event plays as the same key, with no mouse movement") {
+    flow::InputEvent event;
+    event.type = flow::InputEvent::Type::KEY_UP;
+    event.virtualKeyCode = VK_RCONTROL;
+    event.scanCode = 0x1D;
+    event.flags = LLKHF_EXTENDED | LLKHF_UP;
+    const INPUT input = flow::PlaybackInput(event, RECT{ 0, 0, 1920, 1080 });
+    CHECK(input.type == INPUT_KEYBOARD);
+    CHECK(input.ki.wVk == VK_RCONTROL);
+    CHECK(input.ki.wScan == 0x1D);
+    CHECK(input.ki.dwFlags == (KEYEVENTF_KEYUP | KEYEVENTF_EXTENDEDKEY));
+}
