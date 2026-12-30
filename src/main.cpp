@@ -136,6 +136,7 @@ static bool MacroInUse() {
 }
 
 static bool OfferToSaveRecording(HWND hwnd);
+void StopAll(HWND hwnd);
 
 void OpenMacroFile(HWND hwnd) {
     wchar_t szFile[MAX_PATH] = {0};
@@ -187,6 +188,8 @@ bool SaveMacroFile(HWND hwnd) {
 // True to go on, after a save or a choice to discard; false keeps the recording.
 static bool OfferToSaveRecording(HWND hwnd) {
     if (!g_app.engine || !g_app.engine->HasUnsavedEvents()) return true;
+    // Closing may be meant to end a run, and its keys and clicks would answer the question.
+    StopAll(hwnd);
     const int answer = MessageBoxW(hwnd, L"The recording has changes that are not saved. Save them first?",
                                    L"FLOW", MB_YESNOCANCEL | MB_ICONWARNING);
     if (answer == IDYES) return SaveMacroFile(hwnd);
