@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -441,6 +442,24 @@ TEST_CASE("Play during a recording does not start and leaves the recording alone
     flow::TestAccess::setBusy(engine, false, false);
     CHECK(flow::ui::PlayMayStart(app));
     CHECK(engine.GetEventCount() == 2);
+}
+
+TEST_CASE("A stop during a pause sends nothing more") {
+    FlowEngine engine;
+    flow::InputEvent move;
+    move.type = flow::InputEvent::Type::MOUSE_MOVE;
+    move.screenCoords = {3, 7};
+    move.timestampUs = 5000000;   // five seconds in
+    REQUIRE(engine.ReplaceEvents(engine.GetEvents(), {move}));
+
+    engine.StartPlayback(1);
+    flow::HighResTimer::PreciseDelayMs(100);
+    engine.StopPlayback();
+    CHECK_FALSE(engine.IsPlaybackActive());
+
+    // The stop came during the pause, so the move after it was never asked for; without an input desktop the cursor cannot be read.
+    POINT at = {};
+    if (GetCursorPos(&at)) CHECK_FALSE((std::abs(at.x - 3) <= 1 && std::abs(at.y - 7) <= 1));
 }
 
 TEST_CASE("A macro survives a save and load round trip byte for byte") {

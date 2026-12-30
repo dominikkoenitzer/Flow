@@ -920,6 +920,8 @@ void FlowEngine::PlaybackThreadFunction() {
                 dueUs += PlaybackGapUs(gap, playbackSpeed.load(),
                                        humanizationEnabled.load() ? &humanizer : nullptr);
                 timer.WaitUntilMicroseconds(static_cast<LONGLONG>(dueUs), &shouldStopPlayback);
+                // A stop during the wait ends the run before this event, not after it.
+                if (shouldStopPlayback.load()) break;
             }
 
             // Use virtual screen coordinates for multi-monitor support
