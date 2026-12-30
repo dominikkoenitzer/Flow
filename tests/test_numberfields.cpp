@@ -39,3 +39,39 @@ TEST_CASE("A hotkey only acts when the focus is on a button or outside the windo
         CHECK(steps(id) == std::vector<std::string>{ "act" });
     }
 }
+
+TEST_CASE("A whole-number field without a number keeps its previous value") {
+    // Interval 100 cleared: the clicker keeps 100 ms instead of the 1 ms floor.
+    CHECK(WholeFieldValue(L"", 100, 1, 10000) == 100);
+    CHECK(WholeFieldValue(L"   ", 100, 1, 10000) == 100);
+    CHECK(WholeFieldValue(L"-", 100, 1, 10000) == 100);
+    CHECK(WholeFieldValue(L"abc", 7, 1, 999) == 7);
+    CHECK(WholeFieldValue(L"", 50, 0, 999999) == 50);
+}
+
+TEST_CASE("A whole-number field with a number takes it, held to its range") {
+    CHECK(WholeFieldValue(L"250", 100, 1, 10000) == 250);
+    CHECK(WholeFieldValue(L"0", 100, 1, 10000) == 1);
+    CHECK(WholeFieldValue(L"-5", 100, 1, 10000) == 1);
+    CHECK(WholeFieldValue(L"20000", 100, 1, 10000) == 10000);
+    CHECK(WholeFieldValue(L"99999999999999999999", 100, 1, 10000) == 10000);
+    CHECK(WholeFieldValue(L"0", 50, 0, 999999) == 0);
+    CHECK(WholeFieldValue(L"12abc", 100, 1, 10000) == 12);
+}
+
+TEST_CASE("The speed field without a number keeps the previous speed") {
+    // An emptied speed field used to give 0.1, ten times slower than 1.
+    CHECK(SpeedFieldValue(L"", 1.0) == 1.0);
+    CHECK(SpeedFieldValue(L" ", 2.5) == 2.5);
+    CHECK(SpeedFieldValue(L"fast", 2.5) == 2.5);
+    CHECK(SpeedFieldValue(L",", 2.5) == 2.5);
+}
+
+TEST_CASE("The speed field with a number reads it as ParseSpeedText does") {
+    CHECK(SpeedFieldValue(L"2.5", 1.0) == 2.5);
+    CHECK(SpeedFieldValue(L"0,5", 1.0) == 0.5);
+    CHECK(SpeedFieldValue(L"0.05", 1.0) == 0.1);
+    CHECK(SpeedFieldValue(L"250", 1.0) == 100.0);
+    CHECK(SpeedFieldValue(L"nan", 1.0) == flow::ParseSpeedText(L"nan"));
+    CHECK(SpeedFieldValue(L"inf", 1.0) == flow::ParseSpeedText(L"inf"));
+}

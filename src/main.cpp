@@ -329,7 +329,7 @@ static void ShowEditText(HWND hwnd, int id, const wchar_t* text) {
 static void ApplySpeedEdit(HWND hwnd) {
     wchar_t buf[32];
     GetDlgItemTextW(hwnd, EDIT_SPEED, buf, 32);
-    const double v = ParseSpeedText(buf);
+    const double v = SpeedFieldValue(buf, g_app.playbackSpeed);
     SetPlaybackSpeed((float)v);
     wchar_t out[32];
     swprintf(out, 32, L"%g", v);
@@ -339,9 +339,7 @@ static void ApplySpeedEdit(HWND hwnd) {
 static void ApplyLoopsEdit(HWND hwnd) {
     wchar_t buf[32];
     GetDlgItemTextW(hwnd, EDIT_LOOPS, buf, 32);
-    int v = (int)wcstol(buf, nullptr, 10);
-    if (v < 1) v = 1;
-    if (v > 999) v = 999;
+    const int v = (int)WholeFieldValue(buf, g_app.loopCount, 1, 999);
     g_app.loopCount = v;
     wchar_t out[16];
     swprintf(out, 16, L"%d", v);
@@ -352,9 +350,7 @@ static void ApplyLoopsEdit(HWND hwnd) {
 static void ApplyIntervalEdit(HWND hwnd) {
     wchar_t buf[32];
     GetDlgItemTextW(hwnd, EDIT_INTERVAL, buf, 32);
-    int v = (int)wcstol(buf, nullptr, 10);
-    if (v < 1) v = 1;
-    if (v > 10000) v = 10000;
+    const int v = (int)WholeFieldValue(buf, g_app.clickInterval, 1, 10000);
     g_app.clickInterval = v;
     if (g_app.engine && g_app.isClicking) g_app.engine->SetClickInterval(v);
     wchar_t out[16];
@@ -369,13 +365,11 @@ static void PushClickerOptions() {
     if (g_app.engine) g_app.engine->SetClickerOptions(CurrentClickerOptions());
 }
 
-// Read a whole-number edit, clamp it to [lo, hi], and write the clamped value back.
-static int ApplyNumberEdit(HWND hwnd, int id, int lo, int hi) {
+// Read a whole-number edit, clamp it to [lo, hi], and write the clamped value back; no number keeps `previous`.
+static int ApplyNumberEdit(HWND hwnd, int id, int previous, int lo, int hi) {
     wchar_t buf[32];
     GetDlgItemTextW(hwnd, id, buf, 32);
-    long v = wcstol(buf, nullptr, 10);
-    if (v < lo) v = lo;
-    if (v > hi) v = hi;
+    const long v = WholeFieldValue(buf, previous, lo, hi);
     wchar_t out[16];
     swprintf(out, 16, L"%ld", v);
     ShowEditText(hwnd, id, out);
@@ -383,12 +377,12 @@ static int ApplyNumberEdit(HWND hwnd, int id, int lo, int hi) {
 }
 
 static void ApplyJitterEdit(HWND hwnd) {
-    g_app.clickJitter = ApplyNumberEdit(hwnd, EDIT_JITTER, 0, (int)MAX_CLICK_JITTER);
+    g_app.clickJitter = ApplyNumberEdit(hwnd, EDIT_JITTER, g_app.clickJitter, 0, (int)MAX_CLICK_JITTER);
     PushClickerOptions();
 }
 
 static void ApplyClickLimitEdit(HWND hwnd) {
-    g_app.clickLimit = ApplyNumberEdit(hwnd, EDIT_CLICK_LIMIT, 0, (int)MAX_CLICK_LIMIT);
+    g_app.clickLimit = ApplyNumberEdit(hwnd, EDIT_CLICK_LIMIT, g_app.clickLimit, 0, (int)MAX_CLICK_LIMIT);
     PushClickerOptions();
 }
 
