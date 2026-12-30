@@ -452,7 +452,8 @@ void FlowEngine::OnKeyboardEvent(WPARAM wParam, KBDLLHOOKSTRUCT* keyStruct) {
 // ---- recording control ----
 
 void FlowEngine::StartRecording() {
-    if (isRecording.load()) return;
+    // A run plays from its own copy, so clearing the macro under it would lose the only one in memory.
+    if (isRecording.load() || isPlaying.load()) return;
 
     // Low-level hooks are only needed while recording. Installing them on demand
     // (instead of for the whole app lifetime) means FLOW intercepts zero system

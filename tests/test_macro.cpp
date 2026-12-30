@@ -12,6 +12,7 @@
  */
 #include "doctest.h"
 
+#include "AppState.h"
 #include "FlowEngine.h"
 
 #include <algorithm>
@@ -399,6 +400,26 @@ TEST_CASE("ClearRecording during a recording keeps the events and their start") 
     flow::TestAccess::setBusy(engine, false, false);
     engine.ClearRecording();
     CHECK(engine.GetEventCount() == 0);
+}
+
+TEST_CASE("Record during a run keeps the macro and does not start") {
+    FlowEngine engine;
+    for (int i = 0; i < 10; ++i) pushMouse(engine, WM_MOUSEMOVE, i, i);
+    flow::TestAccess::setBusy(engine, false, true);
+
+    // The run plays from its own copy, so a clear here lost the only one in memory.
+    engine.StartRecording();
+    CHECK_FALSE(engine.IsRecordingActive());
+    CHECK(engine.GetEventCount() == 10);
+
+    flow::ui::AppState app;
+    app.engine = &engine;
+    CHECK_FALSE(flow::ui::RecordMayStart(app));
+
+    engine.StopRecording();
+    flow::TestAccess::setBusy(engine, false, false);
+    CHECK(flow::ui::RecordMayStart(app));
+    CHECK(engine.GetEventCount() == 10);
 }
 
 TEST_CASE("A macro survives a save and load round trip byte for byte") {

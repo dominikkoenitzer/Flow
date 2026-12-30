@@ -623,7 +623,7 @@ public:
     
     /**
      * @brief Start recording input events
-     * @note Clears any existing recording
+     * @note Clears any existing recording. Does nothing while playing back.
      */
     void StartRecording();
     

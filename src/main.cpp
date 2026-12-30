@@ -190,7 +190,7 @@ void ToggleRecording(HWND hwnd) {
         g_app.engine->StopRecording();
         g_app.isRecording = false;
         ShowStateInTitle(hwnd);
-    } else {
+    } else if (RecordMayStart(g_app)) {
         g_app.engine->StartRecording();
         // StartRecording installs the global hooks on demand; if that fails it
         // stays inactive. Mirror the engine's real state instead of optimistically
