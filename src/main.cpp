@@ -131,8 +131,14 @@ void UpdateWindowState() {
 
 // LoadMacro refuses a file then, so a busy window skips the load rather than report a bad file.
 static bool MacroInUse() {
-    return g_app.isRecording || g_app.isPlaying
-        || g_app.engine->IsRecordingActive() || g_app.engine->IsPlaybackActive();
+    return flow::ui::MacroInUse(g_app);
+}
+
+// True when a recording or a run keeps a file from Open or a drop from loading, after saying so.
+static bool RefuseMacroFile(HWND hwnd) {
+    const wchar_t* refusal = MacroFileRefusal(g_app);
+    if (refusal) MessageBoxW(hwnd, refusal, L"Open", MB_OK | MB_ICONWARNING);
+    return refusal != nullptr;
 }
 
 static bool OfferToSaveRecording(HWND hwnd);
@@ -150,7 +156,7 @@ void OpenMacroFile(HWND hwnd) {
     ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST;
     
     // The hotkeys still work while the dialog is open.
-    if (GetOpenFileNameW(&ofn) && !MacroInUse() && OfferToSaveRecording(hwnd) && !MacroInUse()) {
+    if (GetOpenFileNameW(&ofn) && !RefuseMacroFile(hwnd) && OfferToSaveRecording(hwnd) && !RefuseMacroFile(hwnd)) {
         if (!g_app.engine->LoadMacro(szFile)) {
             MessageBoxA(hwnd, "Failed to load macro file!", "Error", MB_OK | MB_ICONERROR);
         } else {
@@ -892,8 +898,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             // Load a .rec dropped onto the window.
             HDROP drop = (HDROP)wParam;
             wchar_t path[MAX_PATH] = {0};
-            if (DragQueryFileW(drop, 0, path, MAX_PATH) && g_app.engine && !MacroInUse()
-                && OfferToSaveRecording(hwnd) && !MacroInUse()) {
+            if (DragQueryFileW(drop, 0, path, MAX_PATH) && g_app.engine && !RefuseMacroFile(hwnd)
+                && OfferToSaveRecording(hwnd) && !RefuseMacroFile(hwnd)) {
                 if (g_app.engine->LoadMacro(path)) {
                     g_app.lastMacroPath = path;
                     SaveSettings();

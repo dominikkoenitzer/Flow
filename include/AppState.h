@@ -132,6 +132,17 @@ inline bool PlayMayStart(const AppState& app) {
     return app.engine && app.engine->GetEventCount() > 0 && !app.engine->IsRecordingActive();
 }
 
+/** Whether a recording or a run holds the macro, so a file from Open or a drop is not loaded. */
+inline bool MacroInUse(const AppState& app) {
+    return app.isRecording || app.isPlaying
+        || app.engine->IsRecordingActive() || app.engine->IsPlaybackActive();
+}
+
+/** What Open and a dropped file say when a recording or a run keeps the file from loading; nullptr when nothing does. */
+inline const wchar_t* MacroFileRefusal(const AppState& app) {
+    return MacroInUse(app) ? L"Stop recording and playback first, then open the file." : nullptr;
+}
+
 // Scratch copies the hotkey dialog edits, committed to g_app only on OK.
 extern UINT g_tempHotkeyRecord;
 extern UINT g_tempHotkeyPlayback;

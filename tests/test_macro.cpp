@@ -581,6 +581,34 @@ TEST_CASE("LoadMacro refuses a file while recording or playing and keeps the mac
     CHECK(engine.GetEventCount() == 7);
 }
 
+TEST_CASE("Open and a dropped file say why a recording or a run keeps the file from loading") {
+    FlowEngine engine;
+    flow::ui::AppState app;
+    app.engine = &engine;
+    CHECK(flow::ui::MacroFileRefusal(app) == nullptr);
+
+    SUBCASE("a run the window started") { app.isPlaying = true; }
+    SUBCASE("a recording the window started") { app.isRecording = true; }
+    SUBCASE("a run in the engine") { flow::TestAccess::setBusy(engine, false, true); }
+    SUBCASE("a recording in the engine") { flow::TestAccess::setBusy(engine, true, false); }
+
+    const wchar_t* refusal = flow::ui::MacroFileRefusal(app);
+    REQUIRE(refusal != nullptr);
+    CHECK(std::wstring(refusal) == L"Stop recording and playback first, then open the file.");
+
+    app.isPlaying = app.isRecording = false;
+    flow::TestAccess::setBusy(engine, false, false);
+    CHECK(flow::ui::MacroFileRefusal(app) == nullptr);
+}
+
+TEST_CASE("The auto-clicker does not keep a file from loading") {
+    FlowEngine engine;
+    flow::ui::AppState app;
+    app.engine = &engine;
+    app.isClicking = true;
+    CHECK(flow::ui::MacroFileRefusal(app) == nullptr);
+}
+
 TEST_CASE("An empty macro round trips") {
     ScratchFile file(L"empty");
 
