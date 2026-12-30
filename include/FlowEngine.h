@@ -245,7 +245,8 @@ double ScaleGapUs(ULONGLONG gapUs, double speed);
  * @param text The field's text
  * @return The number it starts with, clamped to 0.1 to 100; a decimal comma
  *         reads as a decimal point, and text that is not a number, "nan"
- *         included, gives 0.1 as an empty field does
+ *         or empty, gives 0.1; the field itself keeps its previous speed
+ *         when the text holds no number (see SpeedFieldValue)
  */
 double ParseSpeedText(const wchar_t* text);
 

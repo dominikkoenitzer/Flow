@@ -70,6 +70,7 @@ TEST_CASE("The speed field without a number keeps the previous speed") {
 TEST_CASE("The speed field with a number reads it as ParseSpeedText does") {
     CHECK(SpeedFieldValue(L"2.5", 1.0) == 2.5);
     CHECK(SpeedFieldValue(L"0,5", 1.0) == 0.5);
+    CHECK(SpeedFieldValue(L",5", 1.0) == 0.5);
     CHECK(SpeedFieldValue(L"0.05", 1.0) == 0.1);
     CHECK(SpeedFieldValue(L"250", 1.0) == 100.0);
     CHECK(SpeedFieldValue(L"nan", 1.0) == flow::ParseSpeedText(L"nan"));
@@ -93,4 +94,6 @@ TEST_CASE("The clicks per second line does not round a slow rate to 0") {
     CHECK(ClicksPerSecondText(3000, 1) == std::wstring(L"up to 0.3 clicks/sec"));
     CHECK(ClicksPerSecondText(10000, 1) == std::wstring(L"up to 0.1 clicks/sec"));
     CHECK(ClicksPerSecondText(10000, 3) == std::wstring(L"up to 0.3 clicks/sec"));
+    // 9.9502 a second is written 10, not 10.0
+    CHECK(ClicksPerSecondText(198, 2) == std::wstring(L"up to 10 clicks/sec"));
 }
