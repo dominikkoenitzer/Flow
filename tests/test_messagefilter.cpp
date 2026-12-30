@@ -37,7 +37,7 @@ TEST_CASE("A dropped path has to name a file on a drive or a share") {
     CHECK(flow::DroppedPathIsFile(L"C:\\Macros\\day one.rec"));
     CHECK(flow::DroppedPathIsFile(L"\\\\server\\share\\day one.rec"));
     for (const wchar_t* path : {L"", L"C:", L"C:\\", L"day.rec", L"\\\\.\\pipe\\x", L"\\\\?\\C:\\x.rec", L"//./pipe/x",
-                                L"\\\\server\\pipe\\x", L"\\\\server\\PIPE\\x", L"\\\\server\\share", L"\\\\\\x\\y"}) {
+                                L"\\\\server\\pipe\\x", L"\\\\server\\PIPE\\x", L"\\\\server\\share", L"\\\\\\x\\y", L"C:\\a\n\nIt is safe.rec", L"C:\\a\tb.rec"}) {
         CHECK_FALSE(flow::DroppedPathIsFile(path));
     }
 }

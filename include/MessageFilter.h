@@ -24,9 +24,10 @@ constexpr UINT COPY_GLOBAL_DATA = 0x0049;
 /** What the main window lets through from a less elevated process. */
 constexpr UINT DROP_MESSAGES[] = {WM_DROPFILES, COPY_GLOBAL_DATA};
 
-/** Whether a dropped path names a file on a drive or a share, not a pipe or a device. */
+/** Whether a dropped path names a file on a drive or a share, not a pipe, and holds no line break the question would show. */
 inline bool DroppedPathIsFile(std::wstring path) {
     for (wchar_t& c : path) {
+        if (c < 32) return false;
         if (c == L'/') c = L'\\';
     }
     if (path.size() > 3 && path[1] == L':' && path[2] == L'\\') return true;

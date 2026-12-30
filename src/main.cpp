@@ -154,7 +154,7 @@ static bool RefuseMacroFile(HWND hwnd) {
     return refusal != nullptr;
 }
 
-// True after a yes to the question that names the dropped file. Pipes and devices are refused as bad files.
+// True after a yes to the question that names the dropped file. Pipes and made-up names are refused as bad files.
 static bool MayOpenDropped(HWND hwnd, const wchar_t* path) {
     if (!DroppedPathIsFile(path)) {
         SayBadMacroFile(hwnd);
