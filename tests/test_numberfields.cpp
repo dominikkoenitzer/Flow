@@ -75,3 +75,22 @@ TEST_CASE("The speed field with a number reads it as ParseSpeedText does") {
     CHECK(SpeedFieldValue(L"nan", 1.0) == flow::ParseSpeedText(L"nan"));
     CHECK(SpeedFieldValue(L"inf", 1.0) == flow::ParseSpeedText(L"inf"));
 }
+
+TEST_CASE("The clicks per second line counts every click of an action") {
+    // Interval 100 with triple click sends about 3 clicks per 105 ms, not 10 a second.
+    CHECK(ClicksPerSecondText(100, 3) == std::wstring(L"up to 29 clicks/sec"));
+    CHECK(ClicksPerSecondText(100, 2) == std::wstring(L"up to 19 clicks/sec"));
+}
+
+TEST_CASE("The clicks per second line counts the clicker's own 1 ms waits") {
+    // One press, 1 ms, one release, then the 1 ms interval: 2 ms an action at best.
+    CHECK(ClicksPerSecondText(1, 1) == std::wstring(L"up to 500 clicks/sec"));
+    CHECK(ClicksPerSecondText(1, 3) == std::wstring(L"up to 500 clicks/sec"));
+    CHECK(ClicksPerSecondText(100, 1) == std::wstring(L"up to 9.9 clicks/sec"));
+}
+
+TEST_CASE("The clicks per second line does not round a slow rate to 0") {
+    CHECK(ClicksPerSecondText(3000, 1) == std::wstring(L"up to 0.3 clicks/sec"));
+    CHECK(ClicksPerSecondText(10000, 1) == std::wstring(L"up to 0.1 clicks/sec"));
+    CHECK(ClicksPerSecondText(10000, 3) == std::wstring(L"up to 0.3 clicks/sec"));
+}

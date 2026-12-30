@@ -649,13 +649,11 @@ static void PaintUI(HDC hdc, RECT client) {
     TextLine(hdc, L"Target",        cx,   Sc(ROW_TARGET_Y),   g_fonts.body, TEXT_SECONDARY);
     TextLine(hdc, L"Stop after",    col2, Sc(ROW_TARGET_Y),   g_fonts.body, TEXT_SECONDARY);
     {
-        wchar_t cps[48];
-        int per = g_app.clickInterval > 0 ? g_app.clickInterval : 1;
-        swprintf(cps, 48, L"≈ %d clicks/sec", (1000 + per / 2) / per);
+        const std::wstring cps = ClicksPerSecondText(g_app.clickInterval, g_app.clickCount);
         RECT hr = { cx, Sc(INTERVAL_HELP_Y), Sc(CLK_COL1_RIGHT), Sc(INTERVAL_HELP_Y) + Sc(20) };
         HFONT o = (HFONT)SelectObject(hdc, g_fonts.small_);
         SetBkMode(hdc, TRANSPARENT); SetTextColor(hdc, TEXT_FAINT);
-        DrawTextW(hdc, cps, -1, &hr, DT_RIGHT | DT_SINGLELINE | DT_TOP);
+        DrawTextW(hdc, cps.c_str(), -1, &hr, DT_RIGHT | DT_SINGLELINE | DT_TOP);
         SelectObject(hdc, o);
     }
 }
@@ -758,6 +756,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                     g_app.clickCount = id - MENU_CLICKS_1 + 1;
                     PushClickerOptions();
                     InvalidateRect(GetDlgItem(hwnd, BTN_CLICK_COUNT), NULL, FALSE);
+                    InvalidateRect(hwnd, NULL, FALSE);   // the clicks/sec line counts the clicks
                     break;
                 case MENU_TARGET_CURSOR:
                 case MENU_TARGET_POINT:

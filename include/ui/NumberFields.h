@@ -40,6 +40,16 @@ inline double SpeedFieldValue(const wchar_t* text, double previous) {
     return end == s.c_str() ? previous : flow::ParseSpeedText(text);
 }
 
+/** The line under the Interval field: at most `count` clicks per interval plus SendClickAction's 2 * count - 1 waits of 1 ms. */
+inline std::wstring ClicksPerSecondText(int intervalMs, int count) {
+    const int clicks = count > 1 ? count : 1;
+    const int msPerAction = (intervalMs > 1 ? intervalMs : 1) + 2 * clicks - 1;
+    const double rate = 1000.0 * clicks / msPerAction;
+    wchar_t out[48];
+    std::swprintf(out, 48, rate < 9.95 ? L"up to %.1f clicks/sec" : L"up to %.0f clicks/sec", rate);
+    return out;
+}
+
 /**
  * Runs a hotkey's command `act`. When the control with ID `focusedId` is a
  * number field, `apply` takes its typed value first, so a value typed but not
