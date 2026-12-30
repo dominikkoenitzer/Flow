@@ -31,6 +31,21 @@ std::wstring GetSettingsPath();
 void SaveSettings();
 void LoadSettings();
 
+/** What LoadSettings found at the settings path, which decides whether SaveSettings may write there. */
+enum class SettingsFile { Read, Missing, Unreadable };
+
+/** A settings file that did not open, from what GetFileAttributesW and then GetLastError gave for it. */
+inline SettingsFile UnopenedSettingsFile(DWORD attributes, DWORD error) {
+    const bool gone = attributes == INVALID_FILE_ATTRIBUTES
+                   && (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND);
+    return gone ? SettingsFile::Missing : SettingsFile::Unreadable;
+}
+
+/** Whether SaveSettings writes `text`: never over a file that is there but was not read, else when it differs from `saved`. */
+inline bool SettingsToWrite(SettingsFile found, const std::string& text, const std::string& saved) {
+    return found != SettingsFile::Unreadable && text != saved;
+}
+
 /** A settings value that is a whole number, with blanks around it at most; false for anything else. */
 inline bool ReadSettingInt(const std::string& text, int& value) {
     const char* start = text.c_str();

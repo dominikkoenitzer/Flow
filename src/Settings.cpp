@@ -37,6 +37,9 @@ static std::string WideToUtf8(const std::wstring& w) {
 // never writes, and a hand edit made while FLOW runs survives a plain close.
 static std::string g_savedText;
 
+// A file that is there but could not be read at start is left alone: writing would put the defaults over it.
+static SettingsFile g_found = SettingsFile::Missing;
+
 // The file's contents for the settings in g_app.
 static std::string SettingsText() {
     std::ostringstream f;
@@ -72,15 +75,22 @@ static std::string SettingsText() {
 
 void SaveSettings() {
     std::string text = SettingsText();
-    if (text == g_savedText) return;
+    if (!SettingsToWrite(g_found, text, g_savedText)) return;
     // Text mode, as before.
-    if (WriteFileWhole(GetSettingsPath(), [&](std::ostream& f) { f << text; }, std::ios::out))
+    if (WriteFileWhole(GetSettingsPath(), [&](std::ostream& f) { f << text; }, std::ios::out)) {
         g_savedText = text;
+        g_found = SettingsFile::Read;
+    }
 }
 
 void LoadSettings() {
-    std::ifstream f{std::filesystem::path(GetSettingsPath())};
-    if (!f.is_open()) return;
+    const std::wstring path = GetSettingsPath();
+    std::ifstream f{std::filesystem::path(path)};
+    if (!f.is_open()) {
+        const DWORD attributes = GetFileAttributesW(path.c_str());
+        g_found = UnopenedSettingsFile(attributes, GetLastError());
+        return;
+    }
 
     // The hotkeys are settled together once the file is read, against the ones in place before it.
     const UINT defaults[4] = {g_app.hotkeyRecord, g_app.hotkeyPlayback,
@@ -94,6 +104,8 @@ void LoadSettings() {
     g_app.hotkeyClicker = hotkeys[2];
     g_app.hotkeyStop = hotkeys[3];
     g_savedText = SettingsText();
+    // A read that broke off part way read only some of the file.
+    g_found = f.bad() ? SettingsFile::Unreadable : SettingsFile::Read;
 }
 
 }  // namespace flow::ui

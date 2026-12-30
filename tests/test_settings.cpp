@@ -122,3 +122,26 @@ TEST_CASE("A file as SaveSettings writes it reads back") {
     CHECK(app.winX == 10);
     CHECK(app.winY == 20);
 }
+
+TEST_CASE("A settings file that is there but did not open is not written over") {
+    using flow::ui::SettingsFile;
+    const std::string defaults = "playbackSpeed=1\nhotkeyRecord=119\n";
+    // Held by another program: the file opens for nobody, but its attributes still read.
+    const SettingsFile held = flow::ui::UnopenedSettingsFile(FILE_ATTRIBUTE_NORMAL, ERROR_SHARING_VIOLATION);
+    CHECK(held == SettingsFile::Unreadable);
+    CHECK_FALSE(flow::ui::SettingsToWrite(held, defaults, ""));
+    // Not readable, nor its attributes.
+    const SettingsFile locked = flow::ui::UnopenedSettingsFile(INVALID_FILE_ATTRIBUTES, ERROR_ACCESS_DENIED);
+    CHECK(locked == SettingsFile::Unreadable);
+    CHECK_FALSE(flow::ui::SettingsToWrite(locked, defaults, ""));
+}
+
+TEST_CASE("No settings file at all still gets one, and an unchanged one is not written") {
+    using flow::ui::SettingsFile;
+    const std::string defaults = "playbackSpeed=1\nhotkeyRecord=119\n";
+    CHECK(flow::ui::UnopenedSettingsFile(INVALID_FILE_ATTRIBUTES, ERROR_FILE_NOT_FOUND) == SettingsFile::Missing);
+    CHECK(flow::ui::UnopenedSettingsFile(INVALID_FILE_ATTRIBUTES, ERROR_PATH_NOT_FOUND) == SettingsFile::Missing);
+    CHECK(flow::ui::SettingsToWrite(SettingsFile::Missing, defaults, ""));
+    CHECK(flow::ui::SettingsToWrite(SettingsFile::Read, defaults, "playbackSpeed=2\n"));
+    CHECK_FALSE(flow::ui::SettingsToWrite(SettingsFile::Read, defaults, defaults));
+}
