@@ -512,6 +512,8 @@ private:
     LONGLONG recordingStartTicks;            ///< Performance counter at the recording start
     LONGLONG counterFrequency;               ///< QueryPerformanceFrequency, fixed at boot
     std::atomic<DWORD> controlKeys[4];       ///< FLOW's own hotkeys, never recorded
+    unsigned long long changeCount = 0;      ///< Bumped on every change to recordedEvents, under recordMutex
+    unsigned long long savedCount = 0;       ///< changeCount when the events were last saved or loaded
     bool skippedPress[5];                    ///< Left/right/middle/X1/X2 press on FLOW left out, so its release is too
 
     // ===== Auto-Clicker System =====
@@ -655,6 +657,12 @@ public:
     void SetControlKeys(DWORD record, DWORD playback, DWORD clicker, DWORD stop);
 
     bool HasRecordedEvents() const { return !recordedEvents.empty(); }
+
+    /**
+     * @brief Whether there are events that changed since they were last saved or loaded
+     * @return false when there are no events, or they are as last saved or loaded
+     */
+    bool HasUnsavedEvents();
 
     /**
      * @brief Get number of recorded events

@@ -415,6 +415,7 @@ void FlowEngine::OnMouseEvent(WPARAM wParam, MSLLHOOKSTRUCT* mouseStruct) {
 
     std::lock_guard<std::mutex> lock(recordMutex);
     recordedEvents.push_back(event);
+    ++changeCount;
 }
 
 void FlowEngine::OnKeyboardEvent(WPARAM wParam, KBDLLHOOKSTRUCT* keyStruct) {
@@ -447,6 +448,7 @@ void FlowEngine::OnKeyboardEvent(WPARAM wParam, KBDLLHOOKSTRUCT* keyStruct) {
 
     std::lock_guard<std::mutex> lock(recordMutex);
     recordedEvents.push_back(event);
+    ++changeCount;
 }
 
 // ---- recording control ----
@@ -480,6 +482,12 @@ void FlowEngine::ClearRecording() {
     if (isRecording.load()) return;
     std::lock_guard<std::mutex> lock(recordMutex);
     recordedEvents.clear();
+    ++changeCount;
+}
+
+bool FlowEngine::HasUnsavedEvents() {
+    std::lock_guard<std::mutex> lock(recordMutex);
+    return !recordedEvents.empty() && changeCount != savedCount;
 }
 
 std::vector<InputEvent> FlowEngine::GetEvents() {
@@ -501,6 +509,7 @@ bool FlowEngine::ReplaceEvents(const std::vector<InputEvent>& from, std::vector<
     if (!std::equal(recordedEvents.begin(), recordedEvents.end(), from.begin(), from.end(), SameEvent))
         return false;
     recordedEvents = std::move(events);
+    ++changeCount;
     return true;
 }
 
@@ -1020,8 +1029,10 @@ bool FlowEngine::SaveMacro(const std::wstring& filename) {
     std::string bytes = "FLOW";
     put<uint64_t>(bytes, MACRO_VERSION_MARKER);
     put<uint32_t>(bytes, MACRO_FORMAT_VERSION);
+    unsigned long long writing = 0;
     {
         std::lock_guard<std::mutex> lock(recordMutex);
+        writing = changeCount;
         put<uint64_t>(bytes, recordedEvents.size());
         for (const auto& event : recordedEvents) {
             put<uint32_t>(bytes, static_cast<uint32_t>(event.type));
@@ -1035,9 +1046,14 @@ bool FlowEngine::SaveMacro(const std::wstring& filename) {
         }
     }
 
-    return WriteFileWhole(filename, [&](std::ostream& out) {
+    const bool written = WriteFileWhole(filename, [&](std::ostream& out) {
         out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
     });
+    if (!written) return false;
+    // Events recorded while the file was written are not in it, so they stay unsaved.
+    std::lock_guard<std::mutex> lock(recordMutex);
+    savedCount = writing;
+    return true;
 }
 
 bool WriteFileWhole(const std::wstring& path, const FileWriter& write, std::ios::openmode mode) {
@@ -1173,6 +1189,7 @@ bool FlowEngine::LoadMacro(const std::wstring& filename) {
 
     std::lock_guard<std::mutex> lock(recordMutex);
     recordedEvents.swap(loaded);
+    savedCount = ++changeCount;
     return true;
 }
 
@@ -1184,6 +1201,7 @@ FlowEngine::PlayLoad FlowEngine::LoadMacroToPlay(const std::wstring& filename) {
 
     std::lock_guard<std::mutex> lock(recordMutex);
     recordedEvents.swap(loaded);
+    savedCount = ++changeCount;
     return PlayLoad::Loaded;
 }
 

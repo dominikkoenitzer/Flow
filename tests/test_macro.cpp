@@ -462,6 +462,69 @@ TEST_CASE("A stop during a pause sends nothing more") {
     if (GetCursorPos(&at)) CHECK_FALSE((std::abs(at.x - 3) <= 1 && std::abs(at.y - 7) <= 1));
 }
 
+TEST_CASE("A recording is unsaved from its first event until it is saved or loaded") {
+    ScratchFile file(L"unsaved_track");
+    FlowEngine engine;
+    CHECK_FALSE(engine.HasUnsavedEvents());
+
+    recordSample(engine);
+    CHECK(engine.HasUnsavedEvents());
+
+    // A save that fails keeps it unsaved; one that works marks it saved.
+    CHECK_FALSE(engine.SaveMacro(tempPath(L"no_such_folder") + L"/macro.rec"));
+    CHECK(engine.HasUnsavedEvents());
+    REQUIRE(engine.SaveMacro(file.path));
+    CHECK_FALSE(engine.HasUnsavedEvents());
+
+    // One more event after the save is a change again.
+    pushKey(engine, WM_KEYDOWN, 'B');
+    CHECK(engine.HasUnsavedEvents());
+
+    // Loading the file puts the saved events back, so nothing is unsaved.
+    REQUIRE(engine.LoadMacro(file.path));
+    CHECK_FALSE(engine.HasUnsavedEvents());
+
+    // A file that does not load leaves the state as it was.
+    pushKey(engine, WM_KEYUP, 'B');
+    CHECK_FALSE(engine.LoadMacro(tempPath(L"does_not_exist")));
+    CHECK(engine.HasUnsavedEvents());
+
+    // A cleared recording has nothing left to lose.
+    engine.ClearRecording();
+    CHECK_FALSE(engine.HasUnsavedEvents());
+}
+
+TEST_CASE("A trim of a saved recording is unsaved until saved again") {
+    ScratchFile file(L"unsaved_trim");
+    FlowEngine engine;
+    recordSample(engine);
+    REQUIRE(engine.SaveMacro(file.path));
+    REQUIRE_FALSE(engine.HasUnsavedEvents());
+
+    const auto opened = engine.GetEvents();
+    const std::vector<InputEvent> trimmed(opened.begin() + 1, opened.end());
+    REQUIRE(engine.ReplaceEvents(opened, trimmed));
+    CHECK(engine.HasUnsavedEvents());
+
+    // A trim refused because the recording changed leaves the state alone.
+    REQUIRE(engine.SaveMacro(file.path));
+    CHECK_FALSE(engine.ReplaceEvents(opened, trimmed));
+    CHECK_FALSE(engine.HasUnsavedEvents());
+}
+
+TEST_CASE("A macro handed over by --play is saved as loaded") {
+    ScratchFile file(L"unsaved_play");
+    FlowEngine recorder;
+    recordSample(recorder);
+    REQUIRE(recorder.SaveMacro(file.path));
+
+    FlowEngine player;
+    pushKey(player, WM_KEYDOWN, 'C');
+    REQUIRE(player.HasUnsavedEvents());
+    REQUIRE(player.LoadMacroToPlay(file.path) == FlowEngine::PlayLoad::Loaded);
+    CHECK_FALSE(player.HasUnsavedEvents());
+}
+
 TEST_CASE("A macro survives a save and load round trip byte for byte") {
     ScratchFile first(L"roundtrip_a");
     ScratchFile second(L"roundtrip_b");

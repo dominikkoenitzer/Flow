@@ -50,6 +50,7 @@ Recorded input: mouse moves, left, right and middle clicks, the two side buttons
 - Save writes the recording to a `.rec` file through a save dialog. Open loads one. Dropping a `.rec` file onto the window loads it too.
 - Settings, then Reopen Last Macro on Launch: Flow loads the last opened, saved or dropped file at the next start.
 - Settings, then Clear Recording empties the recording in memory.
+- Open, a dropped file, Clear Recording and closing Flow first ask whether to save a recording that changed since it was last saved or opened.
 - A file Flow cannot read shows "That file isn't a valid FLOW macro (.rec)." and the recording in memory stays as it was.
 
 The `.rec` format is binary. Read [references/rec-format.md](references/rec-format.md) before inspecting or changing one.
@@ -66,7 +67,7 @@ Settings, then Trim & Timing, edits the recording in memory. It is greyed out wh
 ## Playing from a shortcut
 
 - `FLOW.exe --play "C:\path\macro.rec"` opens that file and plays it with the speed, loop and humanize settings from the settings file, then closes when the run ends. It starts minimised and does not take the focus. Pause stops it as usual.
-- If Flow is already open, the open window plays the file instead and stays open. It refuses while it is recording, playing, or showing a dialog, and says so.
+- If Flow is already open, the open window plays the file instead and stays open. It refuses while it is recording, playing, showing a dialog, or holding an unsaved recording, and says so.
 - Settings, then Create Play Shortcut, saves such a shortcut (`.lnk`) for the last opened or saved macro, on the desktop by default. It is greyed out until a macro has been opened or saved.
 - Flow runs as administrator, so every launch from a shortcut shows the UAC prompt. A program that is not elevated cannot hand a file to an open Flow window; Windows blocks it.
 - A launch with `--play` and no file shows a usage message. A file Flow cannot read shows the invalid-macro message, and a macro without events shows "That macro has no events to play." Either way nothing plays, Flow does not start, and an open Flow keeps the recording it has.

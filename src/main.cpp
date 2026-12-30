@@ -53,7 +53,7 @@ static const ULONG_PTR COPY_PLAY = 0x504C4159;   // "PLAY"
 enum PlayReply : LRESULT {
     PLAY_NOT_TAKEN = 0,   // not FLOW, an older FLOW, or no answer
     PLAY_STARTED = 1,
-    PLAY_BUSY = 2,        // recording, playing, or a dialog is open
+    PLAY_BUSY = 2,        // recording, playing, a dialog is open, or a recording is not saved
     PLAY_BAD_FILE = 3,
     PLAY_EMPTY = 4,       // a macro without events
 };
@@ -72,6 +72,9 @@ static const DWORD STARTUP_WAIT_MS = 15000;
 
 // Set when this FLOW was started by --play: it closes once the run ends.
 static bool g_closeAfterPlay = false;
+
+// Set while Windows ends the session, so closing asks nothing and cannot hold up the shutdown.
+static bool g_sessionEnding = false;
 
 // ---- status display ----
 
@@ -132,6 +135,8 @@ static bool MacroInUse() {
         || g_app.engine->IsRecordingActive() || g_app.engine->IsPlaybackActive();
 }
 
+static bool OfferToSaveRecording(HWND hwnd);
+
 void OpenMacroFile(HWND hwnd) {
     wchar_t szFile[MAX_PATH] = {0};
     OPENFILENAMEW ofn = {};
@@ -144,7 +149,7 @@ void OpenMacroFile(HWND hwnd) {
     ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST;
     
     // The hotkeys still work while the dialog is open.
-    if (GetOpenFileNameW(&ofn) && !MacroInUse()) {
+    if (GetOpenFileNameW(&ofn) && !MacroInUse() && OfferToSaveRecording(hwnd) && !MacroInUse()) {
         if (!g_app.engine->LoadMacro(szFile)) {
             MessageBoxA(hwnd, "Failed to load macro file!", "Error", MB_OK | MB_ICONERROR);
         } else {
@@ -154,7 +159,8 @@ void OpenMacroFile(HWND hwnd) {
     }
 }
 
-void SaveMacroFile(HWND hwnd) {
+// True once the recording is in a file; false when the dialog is cancelled or the save fails.
+bool SaveMacroFile(HWND hwnd) {
     wchar_t szFile[MAX_PATH] = {0};
     OPENFILENAMEW ofn = {};
     ofn.lStructSize = sizeof(ofn);
@@ -171,8 +177,20 @@ void SaveMacroFile(HWND hwnd) {
             MessageBoxA(hwnd, "Failed to save macro file!", "Error", MB_OK | MB_ICONERROR);
         } else {
             g_app.lastMacroPath = szFile;
+            return true;
         }
     }
+    return false;
+}
+
+// Before the recording in memory is replaced or emptied: one question when it has unsaved changes.
+// True to go on, after a save or a choice to discard; false keeps the recording.
+static bool OfferToSaveRecording(HWND hwnd) {
+    if (!g_app.engine || !g_app.engine->HasUnsavedEvents()) return true;
+    const int answer = MessageBoxW(hwnd, L"The recording has changes that are not saved. Save them first?",
+                                   L"FLOW", MB_YESNOCANCEL | MB_ICONWARNING);
+    if (answer == IDYES) return SaveMacroFile(hwnd);
+    return answer == IDNO;
 }
 
 // ---- actions ----
@@ -792,7 +810,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                     if (ShowTrimTimingDialog(hwnd)) UpdateStatusDisplay();
                     break;
                 case MENU_CLEAR_RECORDING:
-                    if (g_app.engine) g_app.engine->ClearRecording();
+                    if (g_app.engine && OfferToSaveRecording(hwnd) && !MacroInUse()) g_app.engine->ClearRecording();
                     UpdateStatusDisplay();
                     break;
                 case MENU_CREATE_SHORTCUT:
@@ -865,7 +883,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             // Load a .rec dropped onto the window.
             HDROP drop = (HDROP)wParam;
             wchar_t path[MAX_PATH] = {0};
-            if (DragQueryFileW(drop, 0, path, MAX_PATH) && g_app.engine && !MacroInUse()) {
+            if (DragQueryFileW(drop, 0, path, MAX_PATH) && g_app.engine && !MacroInUse()
+                && OfferToSaveRecording(hwnd) && !MacroInUse()) {
                 if (g_app.engine->LoadMacro(path)) {
                     g_app.lastMacroPath = path;
                     SaveSettings();
@@ -887,9 +906,9 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                 return PLAY_NOT_TAKEN;
             std::wstring path((const wchar_t*)cds->lpData, cds->cbData / sizeof(wchar_t));
             path.resize(wcsnlen(path.c_str(), path.size()));
-            // A dialog may hold a copy of the recording to write back later.
+            // A dialog may hold a copy of the recording to write back later. A hand-over never waits on a question.
             if (g_app.isRecording || g_app.isPlaying || g_app.engine->IsPlaybackActive()
-                || !IsWindowEnabled(hwnd))
+                || !IsWindowEnabled(hwnd) || g_app.engine->HasUnsavedEvents())
                 return PLAY_BUSY;
             const FlowEngine::PlayLoad loaded = g_app.engine->LoadMacroToPlay(path);
             if (loaded == FlowEngine::PlayLoad::Invalid) return PLAY_BAD_FILE;
@@ -900,7 +919,16 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             return PLAY_STARTED;
         }
 
+        case WM_QUERYENDSESSION:
+            g_sessionEnding = true;
+            return TRUE;
+
+        case WM_ENDSESSION:
+            if (!wParam) g_sessionEnding = false;   // the shutdown was called off
+            return 0;
+
         case WM_CLOSE:
+            if (!g_sessionEnding && !OfferToSaveRecording(hwnd)) break;
             DestroyWindow(hwnd);
             break;
 
@@ -1066,7 +1094,7 @@ static bool HandPlayToOpenWindow(const std::wstring& macro, StartupLock& startup
                                               SMTO_ABORTIFHUNG, 5000, &result)
         ? (LRESULT)result : PLAY_NOT_TAKEN;
     if (reply == PLAY_BUSY) {
-        MessageBoxW(NULL, L"FLOW is recording, playing or has a dialog open. "
+        MessageBoxW(NULL, L"FLOW is recording, playing, has a dialog open or has an unsaved recording. "
                     L"Finish that, then start the shortcut again.",
                     L"FLOW", MB_OK | MB_ICONWARNING);
     } else if (reply == PLAY_BAD_FILE || reply == PLAY_EMPTY) {
