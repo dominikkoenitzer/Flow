@@ -609,6 +609,44 @@ TEST_CASE("The auto-clicker does not keep a file from loading") {
     CHECK(flow::ui::MacroFileRefusal(app) == nullptr);
 }
 
+TEST_CASE("A start names the last macro when Reopen Last Macro on Launch cannot load it") {
+    ScratchFile gone(L"reopen_gone");          // renamed or moved: nothing at that path
+    ScratchFile damaged(L"reopen_damaged");
+    writeBytes(damaged.path, {'F', 'L', 'O'});
+
+    FlowEngine engine;
+    flow::ui::AppState app;
+    app.engine = &engine;
+    app.reopenLastMacro = true;
+    SUBCASE("renamed or moved") { app.lastMacroPath = gone.path; }
+    SUBCASE("damaged") { app.lastMacroPath = damaged.path; }
+
+    const bool loaded = engine.LoadMacro(app.lastMacroPath);
+    CHECK(flow::ui::ReopenFailure(app, loaded) == L"The last macro could not be opened:\n" + app.lastMacroPath);
+    CHECK(engine.GetEventCount() == 0);
+}
+
+TEST_CASE("A start says nothing when the last macro loads or there is none to reopen") {
+    ScratchFile file(L"reopen_ok");
+    FlowEngine recorder;
+    recordSample(recorder);
+    REQUIRE(recorder.SaveMacro(file.path));
+
+    FlowEngine engine;
+    flow::ui::AppState app;
+    app.engine = &engine;
+    app.reopenLastMacro = true;
+    app.lastMacroPath = file.path;
+    CHECK(flow::ui::ReopenFailure(app, engine.LoadMacro(app.lastMacroPath)).empty());
+    CHECK(engine.GetEventCount() == 7);
+
+    app.reopenLastMacro = false;
+    CHECK(flow::ui::ReopenFailure(app, false).empty());
+    app.reopenLastMacro = true;
+    app.lastMacroPath.clear();
+    CHECK(flow::ui::ReopenFailure(app, false).empty());
+}
+
 TEST_CASE("An empty macro round trips") {
     ScratchFile file(L"empty");
 

@@ -143,6 +143,12 @@ inline const wchar_t* MacroFileRefusal(const AppState& app) {
     return MacroInUse(app) ? L"Stop recording and playback first, then open the file." : nullptr;
 }
 
+/** What a start says when Reopen Last Macro on Launch did not load the last macro; empty when it loaded or there was none. */
+inline std::wstring ReopenFailure(const AppState& app, bool loaded) {
+    if (!app.reopenLastMacro || app.lastMacroPath.empty() || loaded) return std::wstring();
+    return L"The last macro could not be opened:\n" + app.lastMacroPath;
+}
+
 // Scratch copies the hotkey dialog edits, committed to g_app only on OK.
 extern UINT g_tempHotkeyRecord;
 extern UINT g_tempHotkeyPlayback;

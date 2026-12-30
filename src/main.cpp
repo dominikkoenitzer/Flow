@@ -1280,6 +1280,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int nCmdShow) {
     g_app.engine->EnableHumanization(g_app.humanizationEnabled);
     g_app.engine->ConfigureHumanization(0.0, g_app.humanizationStdDev);
 
+    std::wstring reopenFailure;
     if (launch.play) {
         // A run from a shortcut leaves the last macro setting as it was.
         const FlowEngine::PlayLoad loaded = g_app.engine->LoadMacroToPlay(playMacro);
@@ -1291,7 +1292,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int nCmdShow) {
         }
     } else if (g_app.reopenLastMacro && !g_app.lastMacroPath.empty()) {
         // Optionally reopen the last macro so playback is ready immediately on launch.
-        g_app.engine->LoadMacro(g_app.lastMacroPath);  // silently ignored if missing
+        reopenFailure = ReopenFailure(g_app, g_app.engine->LoadMacro(g_app.lastMacroPath));
     }
 
     // Probe input-hook access at startup so we can fail fast with a clear message
@@ -1325,6 +1326,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int nCmdShow) {
     startup.Release();
     // Named after the lock goes, so a second start is not kept waiting; the box makes the window busy to it.
     if (TellTakenAtStart(hotkeysRegistered, launch.play)) ShowHotkeyTaken(g_app.hwnd, takenHotkey);
+    if (!reopenFailure.empty()) MessageBoxW(g_app.hwnd, reopenFailure.c_str(), L"FLOW", MB_OK | MB_ICONWARNING);
 
     MSG msg;
     while (GetMessage(&msg, NULL, 0, 0)) {
