@@ -135,6 +135,18 @@ static bool MacroInUse() {
     return flow::ui::MacroInUse(g_app);
 }
 
+// The same words for a bad file from Open and for one dropped onto the window.
+static void SayBadMacroFile(HWND hwnd) {
+    MessageBoxW(hwnd, L"That file isn't a valid FLOW macro (.rec).", L"Open", MB_OK | MB_ICONWARNING);
+}
+
+// True when a recording or a run keeps the recording in memory from being cleared, after saying so.
+static bool RefuseClear(HWND hwnd) {
+    const wchar_t* refusal = ClearRefusal(g_app);
+    if (refusal) MessageBoxW(hwnd, refusal, L"Clear Recording", MB_OK | MB_ICONWARNING);
+    return refusal != nullptr;
+}
+
 // True when a recording or a run keeps a file from Open or a drop from loading, after saying so.
 static bool RefuseMacroFile(HWND hwnd) {
     const wchar_t* refusal = MacroFileRefusal(g_app);
@@ -159,7 +171,7 @@ void OpenMacroFile(HWND hwnd) {
     // The hotkeys still work while the dialog is open.
     if (GetOpenFileNameW(&ofn) && !RefuseMacroFile(hwnd) && OfferToSaveRecording(hwnd) && !RefuseMacroFile(hwnd)) {
         if (!g_app.engine->LoadMacro(szFile)) {
-            MessageBoxA(hwnd, "Failed to load macro file!", "Error", MB_OK | MB_ICONERROR);
+            SayBadMacroFile(hwnd);
         } else {
             g_app.lastMacroPath = szFile;
             UpdateStatusDisplay();
@@ -820,7 +832,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                     if (ShowTrimTimingDialog(hwnd)) UpdateStatusDisplay();
                     break;
                 case MENU_CLEAR_RECORDING:
-                    if (g_app.engine && OfferToSaveRecording(hwnd) && !MacroInUse()) g_app.engine->ClearRecording();
+                    if (g_app.engine && !RefuseClear(hwnd) && OfferToSaveRecording(hwnd) && !RefuseClear(hwnd))
+                        g_app.engine->ClearRecording();
                     UpdateStatusDisplay();
                     break;
                 case MENU_CREATE_SHORTCUT:
@@ -906,8 +919,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                     SaveSettings();
                     UpdateStatusDisplay();
                 } else {
-                    MessageBoxW(hwnd, L"That file isn't a valid FLOW macro (.rec).",
-                                L"Open", MB_OK | MB_ICONWARNING);
+                    SayBadMacroFile(hwnd);
                 }
             }
             DragFinish(drop);

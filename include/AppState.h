@@ -143,6 +143,11 @@ inline const wchar_t* MacroFileRefusal(const AppState& app) {
     return MacroInUse(app) ? L"Stop recording and playback first, then open the file." : nullptr;
 }
 
+/** What Clear Recording says when a recording or a run holds the macro; nullptr when nothing does. */
+inline const wchar_t* ClearRefusal(const AppState& app) {
+    return MacroInUse(app) ? L"Stop recording and playback first, then clear the recording." : nullptr;
+}
+
 /** What a start says when Reopen Last Macro on Launch did not load the last macro; empty when it loaded or there was none. */
 inline std::wstring ReopenFailure(const AppState& app, bool loaded) {
     if (!app.reopenLastMacro || app.lastMacroPath.empty() || loaded) return std::wstring();

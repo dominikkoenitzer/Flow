@@ -48,9 +48,10 @@ Recorded input: mouse moves, left, right and middle clicks, the two side buttons
 ## Saving and opening
 
 - Save writes the recording to a `.rec` file through a save dialog. Open loads one. Dropping a `.rec` file onto the window loads it too.
-- Settings, then Reopen Last Macro on Launch: Flow loads the last opened, saved or dropped file at the next start.
+- Settings, then Reopen Last Macro on Launch: Flow loads the last opened, saved or dropped file at the next start. If that file is missing or damaged, Flow opens empty and a box names the file.
 - Settings, then Clear Recording empties the recording in memory.
 - Open, a dropped file, Clear Recording and closing Flow first ask whether to save a recording that changed since it was last saved or opened.
+- While Flow records or plays, Open, a dropped file and Clear Recording change nothing, and a box says to stop first.
 - A file Flow cannot read shows "That file isn't a valid FLOW macro (.rec)." and the recording in memory stays as it was.
 
 The `.rec` format is binary. Read [references/rec-format.md](references/rec-format.md) before inspecting or changing one.

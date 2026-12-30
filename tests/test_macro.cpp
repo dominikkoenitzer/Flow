@@ -601,6 +601,20 @@ TEST_CASE("Open and a dropped file say why a recording or a run keeps the file f
     CHECK(flow::ui::MacroFileRefusal(app) == nullptr);
 }
 
+TEST_CASE("Clear Recording says why a recording or a run keeps the macro") {
+    FlowEngine engine;
+    flow::ui::AppState app;
+    app.engine = &engine;
+    app.isClicking = true;
+    CHECK(flow::ui::ClearRefusal(app) == nullptr);
+
+    SUBCASE("a run") { app.isPlaying = true; }
+    SUBCASE("a recording") { app.isRecording = true; }
+    const wchar_t* refusal = flow::ui::ClearRefusal(app);
+    REQUIRE(refusal != nullptr);
+    CHECK(std::wstring(refusal) == L"Stop recording and playback first, then clear the recording.");
+}
+
 TEST_CASE("The auto-clicker does not keep a file from loading") {
     FlowEngine engine;
     flow::ui::AppState app;
