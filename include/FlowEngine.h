@@ -692,6 +692,7 @@ public:
     /**
      * @brief Start macro playback
      * @param loops Number of times to loop (-1 for infinite)
+     * @note Does nothing while recording.
      */
     void StartPlayback(int loops = 1);
     

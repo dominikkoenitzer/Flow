@@ -127,6 +127,11 @@ inline bool RecordMayStart(const AppState& app) {
     return app.engine && !app.engine->IsPlaybackActive();
 }
 
+/** Whether Play starts a run now: a macro exists and no recording would take the run down. */
+inline bool PlayMayStart(const AppState& app) {
+    return app.engine && app.engine->GetEventCount() > 0 && !app.engine->IsRecordingActive();
+}
+
 // Scratch copies the hotkey dialog edits, committed to g_app only on OK.
 extern UINT g_tempHotkeyRecord;
 extern UINT g_tempHotkeyPlayback;

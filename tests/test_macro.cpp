@@ -422,6 +422,27 @@ TEST_CASE("Record during a run keeps the macro and does not start") {
     CHECK(engine.GetEventCount() == 10);
 }
 
+TEST_CASE("Play during a recording does not start and leaves the recording alone") {
+    FlowEngine engine;
+    flow::TestAccess::setBusy(engine, true, false);
+    pushMouse(engine, WM_LBUTTONDOWN, 1, 1);
+    pushMouse(engine, WM_LBUTTONUP, 1, 1);
+
+    // A run here sent the clicks again while the hooks still took input down.
+    engine.StartPlayback(3);
+    CHECK_FALSE(engine.IsPlaybackActive());
+    engine.StopPlayback();
+    CHECK(engine.GetEventCount() == 2);
+
+    flow::ui::AppState app;
+    app.engine = &engine;
+    CHECK_FALSE(flow::ui::PlayMayStart(app));
+
+    flow::TestAccess::setBusy(engine, false, false);
+    CHECK(flow::ui::PlayMayStart(app));
+    CHECK(engine.GetEventCount() == 2);
+}
+
 TEST_CASE("A macro survives a save and load round trip byte for byte") {
     ScratchFile first(L"roundtrip_a");
     ScratchFile second(L"roundtrip_b");

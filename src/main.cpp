@@ -82,7 +82,7 @@ void UpdateStatusDisplay() {
     if (!g_app.hwnd) return;
     // Play is only available once a macro exists.
     HWND play = GetDlgItem(g_app.hwnd, BTN_PLAY);
-    if (play) EnableWindow(play, g_app.engine && g_app.engine->GetEventCount() > 0);
+    if (play) EnableWindow(play, PlayMayStart(g_app));
     RedrawWindow(g_app.hwnd, NULL, NULL, RDW_INVALIDATE | RDW_ALLCHILDREN);
 }
 
@@ -177,8 +177,7 @@ void SaveMacroFile(HWND hwnd) {
 
 // ---- actions ----
 
-// Recording and playback can run at once, and either may end first, so the
-// title is worked out from both each time. A recording owns it while it runs.
+// Recording and playback never run at once, so the title shows whichever is on.
 static void ShowStateInTitle(HWND hwnd) {
     SetWindowTextA(hwnd, g_app.isRecording ? "FLOW - Recording..."
                        : g_app.isPlaying   ? "FLOW - Playing..."
@@ -213,7 +212,7 @@ void TogglePlayback(HWND hwnd) {
     if (g_app.isPlaying) {
         g_app.engine->StopPlayback();
         g_app.isPlaying = false;
-    } else {
+    } else if (PlayMayStart(g_app)) {
         g_app.engine->SetPlaybackSpeed(g_app.playbackSpeed);
         if (g_app.continuous) {
             g_app.engine->StartPlayback(-1);

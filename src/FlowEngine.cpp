@@ -843,6 +843,9 @@ INPUT PlaybackInput(const InputEvent& event, const RECT& desktop) {
 }
 
 void FlowEngine::StartPlayback(int loops) {
+    // The hooks would take the replayed input down into the recording being made.
+    if (isRecording.load()) return;
+
     if (isPlaying.load()) {
         StopPlayback(); // Ensure any existing playback is stopped
         Sleep(50);
