@@ -154,6 +154,16 @@ static bool RefuseMacroFile(HWND hwnd) {
     return refusal != nullptr;
 }
 
+// True after a yes to the question that names the dropped file. Pipes and devices are refused as bad files.
+static bool MayOpenDropped(HWND hwnd, const wchar_t* path) {
+    if (!DroppedPathIsFile(path)) {
+        SayBadMacroFile(hwnd);
+        return false;
+    }
+    return MessageBoxW(hwnd, DropQuestion(path).c_str(), L"Open",
+                       MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) == IDYES;
+}
+
 static bool OfferToSaveRecording(HWND hwnd);
 void StopAll(HWND hwnd);
 
@@ -909,10 +919,11 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             break;
 
         case WM_DROPFILES: {
-            // Load a .rec dropped onto the window.
+            // Any program can send this message, so nothing loads before a yes. A box that is open keeps further drops out.
             HDROP drop = (HDROP)wParam;
             wchar_t path[MAX_PATH] = {0};
-            if (DragQueryFileW(drop, 0, path, MAX_PATH) && g_app.engine && !RefuseMacroFile(hwnd)
+            if (IsWindowEnabled(hwnd) && DragQueryFileW(drop, 0, path, MAX_PATH) && g_app.engine
+                && !RefuseMacroFile(hwnd) && MayOpenDropped(hwnd, path)
                 && OfferToSaveRecording(hwnd) && !RefuseMacroFile(hwnd)) {
                 if (g_app.engine->LoadMacro(path)) {
                     g_app.lastMacroPath = path;

@@ -47,7 +47,7 @@ Recorded input: mouse moves, left, right and middle clicks, the two side buttons
 
 ## Saving and opening
 
-- Save writes the recording to a `.rec` file through a save dialog. Open loads one. Dropping a `.rec` file onto the window loads it too.
+- Save writes the recording to a `.rec` file through a save dialog. Open loads one. A `.rec` file dropped onto the window loads too, after a box that names it and asks whether to open it; No is the default.
 - Settings, then Reopen Last Macro on Launch: Flow loads the last opened, saved or dropped file at the next start. If that file is missing or damaged, Flow opens empty and a box names the file.
 - Settings, then Clear Recording empties the recording in memory.
 - Open, a dropped file, Clear Recording and closing Flow first ask whether to save a recording that changed since it was last saved or opened.
@@ -70,7 +70,7 @@ Settings, then Trim & Timing, edits the recording in memory. It is greyed out wh
 - `FLOW.exe --play "C:\path\macro.rec"` opens that file and plays it with the speed, loop and humanize settings from the settings file, then closes when the run ends. It starts minimised and does not take the focus. Pause stops it as usual.
 - If Flow is already open, the open window plays the file instead and stays open. It refuses while it is recording, playing, showing a dialog, or holding an unsaved recording, and says so.
 - Settings, then Create Play Shortcut, saves such a shortcut (`.lnk`) for the last opened or saved macro, on the desktop by default. It is greyed out until a macro has been opened or saved.
-- Flow runs as administrator, so every launch from a shortcut shows the UAC prompt. A program that is not elevated cannot hand a file to an open Flow window; Windows blocks it.
+- Flow runs as administrator, so every launch from a shortcut shows the UAC prompt. A program that is not elevated cannot hand a run to an open Flow window; Windows blocks it. It can only offer a file as a drop does, and Flow asks first.
 - A launch with `--play` and no file shows a usage message. A file Flow cannot read shows the invalid-macro message, and a macro without events shows "That macro has no events to play." Either way nothing plays, Flow does not start, and an open Flow keeps the recording it has.
 
 ## Auto-clicker

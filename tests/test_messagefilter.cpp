@@ -32,3 +32,16 @@ TEST_CASE("FLOW.exe --play from a less elevated prompt stays blocked") {
 TEST_CASE("Nothing else gets through") {
     CHECK(std::size(DROP_MESSAGES) == 2);
 }
+
+TEST_CASE("A dropped path has to name a file on a drive or a share") {
+    CHECK(flow::DroppedPathIsFile(L"C:\\Macros\\day one.rec"));
+    CHECK(flow::DroppedPathIsFile(L"\\\\server\\share\\day one.rec"));
+    for (const wchar_t* path : {L"", L"C:", L"C:\\", L"day.rec", L"\\\\.\\pipe\\x", L"\\\\?\\C:\\x.rec", L"//./pipe/x",
+                                L"\\\\server\\pipe\\x", L"\\\\server\\PIPE\\x", L"\\\\server\\share", L"\\\\\\x\\y"}) {
+        CHECK_FALSE(flow::DroppedPathIsFile(path));
+    }
+}
+
+TEST_CASE("The question before a dropped file names it in full") {
+    CHECK(flow::DropQuestion(L"C:\\Macros\\day one.rec") == L"Open this macro?\n\nC:\\Macros\\day one.rec");
+}
