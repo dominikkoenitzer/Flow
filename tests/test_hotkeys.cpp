@@ -180,3 +180,52 @@ TEST_CASE("Swapped keys are not a clash") {
     SettleHotkeys(keys, kDefaults);
     check_keys(keys, VK_F9, VK_F8, VK_F6, VK_PAUSE);
 }
+
+TEST_CASE("A hotkey field takes its own action's default, Pause for stop included") {
+    // Stop changed to F11 and saved: pressing Pause in the stop field must set it back.
+    CHECK(HotkeyFieldKey(WM_KEYDOWN, VK_PAUSE, 0, VK_PAUSE) == VK_PAUSE);
+    CHECK(HotkeyFieldKey(WM_KEYDOWN, VK_F8, 0, VK_F8) == VK_F8);
+}
+
+TEST_CASE("A hotkey field takes another action's default only if the dialog's keys include it") {
+    CHECK(HotkeyFieldKey(WM_KEYDOWN, VK_PAUSE, 0, VK_F8) == 0);
+    CHECK(HotkeyFieldKey(WM_KEYDOWN, VK_SPACE, 0, VK_PAUSE) == 0);
+    CHECK(HotkeyFieldKey(WM_KEYDOWN, VK_F9, 0, VK_PAUSE) == VK_F9);
+}
+
+TEST_CASE("Pause in its own field is still a press, not a release or an Alt key") {
+    CHECK(HotkeyFieldKey(WM_KEYUP, VK_PAUSE, 0, VK_PAUSE) == 0);
+    CHECK(HotkeyFieldKey(WM_SYSKEYDOWN, VK_PAUSE, kAltDown, VK_PAUSE) == 0);
+}
+
+TEST_CASE("A start names a hotkey another program holds") {
+    // Another program holds Pause: a normal start says so instead of starting silently.
+    CHECK(flow::ui::TellTakenAtStart(false, false));
+    CHECK_FALSE(flow::ui::TellTakenAtStart(true, false));
+}
+
+TEST_CASE("A --play run is not held up by the taken-hotkey notice") {
+    CHECK_FALSE(flow::ui::TellTakenAtStart(false, true));
+    CHECK_FALSE(flow::ui::TellTakenAtStart(true, true));
+}
+
+TEST_CASE("While the hotkey dialog is open a hotkey goes to its field and runs nothing") {
+    using flow::ui::HotkeyUse;
+    using flow::ui::UseOfHotkey;
+    // Record pressed in a field, with nothing running and with a run on.
+    CHECK(UseOfHotkey(true, false, false) == HotkeyUse::ToField);
+    CHECK(UseOfHotkey(true, false, true) == HotkeyUse::ToField);
+    // Stop with nothing running is a key for the field, so Pause can still be set.
+    CHECK(UseOfHotkey(true, true, false) == HotkeyUse::ToField);
+    // The field then takes it as a typed key.
+    CHECK(HotkeyFieldKey(WM_KEYDOWN, VK_F8, 0, VK_F9) == VK_F8);
+}
+
+TEST_CASE("Stop still ends a run while the hotkey dialog is open, and hotkeys run once it is closed") {
+    using flow::ui::HotkeyUse;
+    using flow::ui::UseOfHotkey;
+    CHECK(UseOfHotkey(true, true, true) == HotkeyUse::Run);
+    CHECK(UseOfHotkey(false, false, false) == HotkeyUse::Run);
+    CHECK(UseOfHotkey(false, true, true) == HotkeyUse::Run);
+    CHECK(UseOfHotkey(false, false, true) == HotkeyUse::Run);
+}

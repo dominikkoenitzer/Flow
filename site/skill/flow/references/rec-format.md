@@ -55,10 +55,13 @@ Event types:
 ## What Flow refuses to load
 
 - A file that does not start with `FLOW`.
+- A file too short to hold its header.
 - A marked file whose version is not 2.
 - An event count larger than the rest of the file can hold.
 - An event type the version does not know.
+- A key event whose virtual key code is above 255.
 - A timestamp smaller than the one before it.
+- A timestamp above 2^53 microseconds (9007199254740992), about 285 years.
 
 ## Reading and writing with Python
 

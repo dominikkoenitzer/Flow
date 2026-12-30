@@ -320,3 +320,35 @@ TEST_CASE("A trim field holding more than digits does not read") {
         CHECK(trim.maxGapUs == 5000);
     }
 }
+
+TEST_CASE("A button held across a cut is pressed again and let go where the cursor is") {
+    // Playback clicks at a button's own position, so a cut drag must go on from the cursor.
+    const std::vector<InputEvent> drag = {
+        at(0, Type::MOUSE_LEFT_DOWN, 0, 100, 100),
+        at(50, Type::MOUSE_MOVE, 0, 200, 200),
+        at(150, Type::MOUSE_MOVE, 0, 300, 300),
+        at(400, Type::MOUSE_MOVE, 0, 400, 400),
+        at(500, Type::MOUSE_LEFT_UP, 0, 400, 400),
+    };
+    const auto out = TrimAndRetime(drag, span(100, 200));
+    CHECK(types(out) == std::vector<Type>{ Type::MOUSE_MOVE, Type::MOUSE_LEFT_DOWN,
+                                           Type::MOUSE_MOVE, Type::MOUSE_LEFT_UP });
+    REQUIRE(out.size() == 4);
+    CHECK(out[1].screenCoords.x == 200);
+    CHECK(out[1].screenCoords.y == 200);
+    CHECK(out[3].screenCoords.x == 300);
+    CHECK(out[3].screenCoords.y == 300);
+
+    // A press with no move after it stays where it was made.
+    const std::vector<InputEvent> still = {
+        at(0, Type::MOUSE_RIGHT_DOWN, 0, 70, 80),
+        at(150, Type::KEY_DOWN, 'A'),
+        at(500, Type::MOUSE_RIGHT_UP, 0, 70, 80),
+    };
+    const auto out2 = TrimAndRetime(still, span(100, 200));
+    CHECK(types(out2) == std::vector<Type>{ Type::MOUSE_RIGHT_DOWN, Type::KEY_DOWN,
+                                            Type::MOUSE_RIGHT_UP, Type::KEY_UP });
+    REQUIRE(out2.size() == 4);
+    CHECK(out2[0].screenCoords.x == 70);
+    CHECK(out2[2].screenCoords.y == 80);
+}

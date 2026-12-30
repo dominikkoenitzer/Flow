@@ -53,7 +53,7 @@ static const ULONG_PTR COPY_PLAY = 0x504C4159;   // "PLAY"
 enum PlayReply : LRESULT {
     PLAY_NOT_TAKEN = 0,   // not FLOW, an older FLOW, or no answer
     PLAY_STARTED = 1,
-    PLAY_BUSY = 2,        // recording, playing, or a dialog is open
+    PLAY_BUSY = 2,        // recording, playing, a dialog is open, or a recording is not saved
     PLAY_BAD_FILE = 3,
     PLAY_EMPTY = 4,       // a macro without events
 };
@@ -73,6 +73,9 @@ static const DWORD STARTUP_WAIT_MS = 15000;
 // Set when this FLOW was started by --play: it closes once the run ends.
 static bool g_closeAfterPlay = false;
 
+// Set while Windows ends the session, so closing asks nothing and cannot hold up the shutdown.
+static bool g_sessionEnding = false;
+
 // ---- status display ----
 
 // The header pill and card contents are rendered in WM_PAINT, and the
@@ -82,7 +85,7 @@ void UpdateStatusDisplay() {
     if (!g_app.hwnd) return;
     // Play is only available once a macro exists.
     HWND play = GetDlgItem(g_app.hwnd, BTN_PLAY);
-    if (play) EnableWindow(play, g_app.engine && g_app.engine->GetEventCount() > 0);
+    if (play) EnableWindow(play, PlayMayStart(g_app));
     RedrawWindow(g_app.hwnd, NULL, NULL, RDW_INVALIDATE | RDW_ALLCHILDREN);
 }
 
@@ -132,6 +135,9 @@ static bool MacroInUse() {
         || g_app.engine->IsRecordingActive() || g_app.engine->IsPlaybackActive();
 }
 
+static bool OfferToSaveRecording(HWND hwnd);
+void StopAll(HWND hwnd);
+
 void OpenMacroFile(HWND hwnd) {
     wchar_t szFile[MAX_PATH] = {0};
     OPENFILENAMEW ofn = {};
@@ -144,7 +150,7 @@ void OpenMacroFile(HWND hwnd) {
     ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST;
     
     // The hotkeys still work while the dialog is open.
-    if (GetOpenFileNameW(&ofn) && !MacroInUse()) {
+    if (GetOpenFileNameW(&ofn) && !MacroInUse() && OfferToSaveRecording(hwnd) && !MacroInUse()) {
         if (!g_app.engine->LoadMacro(szFile)) {
             MessageBoxA(hwnd, "Failed to load macro file!", "Error", MB_OK | MB_ICONERROR);
         } else {
@@ -154,7 +160,8 @@ void OpenMacroFile(HWND hwnd) {
     }
 }
 
-void SaveMacroFile(HWND hwnd) {
+// True once the recording is in a file; false when the dialog is cancelled or the save fails.
+bool SaveMacroFile(HWND hwnd) {
     wchar_t szFile[MAX_PATH] = {0};
     OPENFILENAMEW ofn = {};
     ofn.lStructSize = sizeof(ofn);
@@ -171,14 +178,27 @@ void SaveMacroFile(HWND hwnd) {
             MessageBoxA(hwnd, "Failed to save macro file!", "Error", MB_OK | MB_ICONERROR);
         } else {
             g_app.lastMacroPath = szFile;
+            return true;
         }
     }
+    return false;
+}
+
+// Before the recording in memory is replaced or emptied: one question when it has unsaved changes.
+// True to go on, after a save or a choice to discard; false keeps the recording.
+static bool OfferToSaveRecording(HWND hwnd) {
+    if (!g_app.engine || !g_app.engine->HasUnsavedEvents()) return true;
+    // Closing may be meant to end a run, and its keys and clicks would answer the question.
+    StopAll(hwnd);
+    const int answer = MessageBoxW(hwnd, L"The recording has changes that are not saved. Save them first?",
+                                   L"FLOW", MB_YESNOCANCEL | MB_ICONWARNING);
+    if (answer == IDYES) return SaveMacroFile(hwnd);
+    return answer == IDNO;
 }
 
 // ---- actions ----
 
-// Recording and playback can run at once, and either may end first, so the
-// title is worked out from both each time. A recording owns it while it runs.
+// Recording and playback never run at once, so the title shows whichever is on.
 static void ShowStateInTitle(HWND hwnd) {
     SetWindowTextA(hwnd, g_app.isRecording ? "FLOW - Recording..."
                        : g_app.isPlaying   ? "FLOW - Playing..."
@@ -190,7 +210,7 @@ void ToggleRecording(HWND hwnd) {
         g_app.engine->StopRecording();
         g_app.isRecording = false;
         ShowStateInTitle(hwnd);
-    } else {
+    } else if (RecordMayStart(g_app)) {
         g_app.engine->StartRecording();
         // StartRecording installs the global hooks on demand; if that fails it
         // stays inactive. Mirror the engine's real state instead of optimistically
@@ -213,7 +233,7 @@ void TogglePlayback(HWND hwnd) {
     if (g_app.isPlaying) {
         g_app.engine->StopPlayback();
         g_app.isPlaying = false;
-    } else {
+    } else if (PlayMayStart(g_app)) {
         g_app.engine->SetPlaybackSpeed(g_app.playbackSpeed);
         if (g_app.continuous) {
             g_app.engine->StartPlayback(-1);
@@ -329,7 +349,7 @@ static void ShowEditText(HWND hwnd, int id, const wchar_t* text) {
 static void ApplySpeedEdit(HWND hwnd) {
     wchar_t buf[32];
     GetDlgItemTextW(hwnd, EDIT_SPEED, buf, 32);
-    const double v = ParseSpeedText(buf);
+    const double v = SpeedFieldValue(buf, g_app.playbackSpeed);
     SetPlaybackSpeed((float)v);
     wchar_t out[32];
     swprintf(out, 32, L"%g", v);
@@ -339,9 +359,7 @@ static void ApplySpeedEdit(HWND hwnd) {
 static void ApplyLoopsEdit(HWND hwnd) {
     wchar_t buf[32];
     GetDlgItemTextW(hwnd, EDIT_LOOPS, buf, 32);
-    int v = (int)wcstol(buf, nullptr, 10);
-    if (v < 1) v = 1;
-    if (v > 999) v = 999;
+    const int v = (int)WholeFieldValue(buf, g_app.loopCount, 1, 999);
     g_app.loopCount = v;
     wchar_t out[16];
     swprintf(out, 16, L"%d", v);
@@ -352,9 +370,7 @@ static void ApplyLoopsEdit(HWND hwnd) {
 static void ApplyIntervalEdit(HWND hwnd) {
     wchar_t buf[32];
     GetDlgItemTextW(hwnd, EDIT_INTERVAL, buf, 32);
-    int v = (int)wcstol(buf, nullptr, 10);
-    if (v < 1) v = 1;
-    if (v > 10000) v = 10000;
+    const int v = (int)WholeFieldValue(buf, g_app.clickInterval, 1, 10000);
     g_app.clickInterval = v;
     if (g_app.engine && g_app.isClicking) g_app.engine->SetClickInterval(v);
     wchar_t out[16];
@@ -369,13 +385,11 @@ static void PushClickerOptions() {
     if (g_app.engine) g_app.engine->SetClickerOptions(CurrentClickerOptions());
 }
 
-// Read a whole-number edit, clamp it to [lo, hi], and write the clamped value back.
-static int ApplyNumberEdit(HWND hwnd, int id, int lo, int hi) {
+// Read a whole-number edit, clamp it to [lo, hi], and write the clamped value back; no number keeps `previous`.
+static int ApplyNumberEdit(HWND hwnd, int id, int previous, int lo, int hi) {
     wchar_t buf[32];
     GetDlgItemTextW(hwnd, id, buf, 32);
-    long v = wcstol(buf, nullptr, 10);
-    if (v < lo) v = lo;
-    if (v > hi) v = hi;
+    const long v = WholeFieldValue(buf, previous, lo, hi);
     wchar_t out[16];
     swprintf(out, 16, L"%ld", v);
     ShowEditText(hwnd, id, out);
@@ -383,12 +397,12 @@ static int ApplyNumberEdit(HWND hwnd, int id, int lo, int hi) {
 }
 
 static void ApplyJitterEdit(HWND hwnd) {
-    g_app.clickJitter = ApplyNumberEdit(hwnd, EDIT_JITTER, 0, (int)MAX_CLICK_JITTER);
+    g_app.clickJitter = ApplyNumberEdit(hwnd, EDIT_JITTER, g_app.clickJitter, 0, (int)MAX_CLICK_JITTER);
     PushClickerOptions();
 }
 
 static void ApplyClickLimitEdit(HWND hwnd) {
-    g_app.clickLimit = ApplyNumberEdit(hwnd, EDIT_CLICK_LIMIT, 0, (int)MAX_CLICK_LIMIT);
+    g_app.clickLimit = ApplyNumberEdit(hwnd, EDIT_CLICK_LIMIT, g_app.clickLimit, 0, (int)MAX_CLICK_LIMIT);
     PushClickerOptions();
 }
 
@@ -655,13 +669,11 @@ static void PaintUI(HDC hdc, RECT client) {
     TextLine(hdc, L"Target",        cx,   Sc(ROW_TARGET_Y),   g_fonts.body, TEXT_SECONDARY);
     TextLine(hdc, L"Stop after",    col2, Sc(ROW_TARGET_Y),   g_fonts.body, TEXT_SECONDARY);
     {
-        wchar_t cps[48];
-        int per = g_app.clickInterval > 0 ? g_app.clickInterval : 1;
-        swprintf(cps, 48, L"≈ %d clicks/sec", (1000 + per / 2) / per);
+        const std::wstring cps = ClicksPerSecondText(g_app.clickInterval, g_app.clickCount);
         RECT hr = { cx, Sc(INTERVAL_HELP_Y), Sc(CLK_COL1_RIGHT), Sc(INTERVAL_HELP_Y) + Sc(20) };
         HFONT o = (HFONT)SelectObject(hdc, g_fonts.small_);
         SetBkMode(hdc, TRANSPARENT); SetTextColor(hdc, TEXT_FAINT);
-        DrawTextW(hdc, cps, -1, &hr, DT_RIGHT | DT_SINGLELINE | DT_TOP);
+        DrawTextW(hdc, cps.c_str(), -1, &hr, DT_RIGHT | DT_SINGLELINE | DT_TOP);
         SelectObject(hdc, o);
     }
 }
@@ -764,6 +776,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                     g_app.clickCount = id - MENU_CLICKS_1 + 1;
                     PushClickerOptions();
                     InvalidateRect(GetDlgItem(hwnd, BTN_CLICK_COUNT), NULL, FALSE);
+                    InvalidateRect(hwnd, NULL, FALSE);   // the clicks/sec line counts the clicks
                     break;
                 case MENU_TARGET_CURSOR:
                 case MENU_TARGET_POINT:
@@ -800,7 +813,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                     if (ShowTrimTimingDialog(hwnd)) UpdateStatusDisplay();
                     break;
                 case MENU_CLEAR_RECORDING:
-                    if (g_app.engine) g_app.engine->ClearRecording();
+                    if (g_app.engine && OfferToSaveRecording(hwnd) && !MacroInUse()) g_app.engine->ClearRecording();
                     UpdateStatusDisplay();
                     break;
                 case MENU_CREATE_SHORTCUT:
@@ -861,6 +874,12 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             break;
 
         case WM_HOTKEY:
+            // The hotkey dialog's fields take the keys it holds; Stop still ends what is running.
+            if (UseOfHotkey(HotkeyDialogOpen(), wParam == HOTKEY_STOP, MacroInUse() || g_app.isClicking
+                            || g_app.engine->IsClickerActive()) == HotkeyUse::ToField) {
+                GiveKeyToHotkeyDialog(HIWORD(lParam));
+                break;
+            }
             RunHotkey(FocusedControl(hwnd), [hwnd](int id) { ApplyFocusedEdit(hwnd, id); }, [hwnd, wParam] {
                 if (wParam == HOTKEY_RECORD) ToggleRecording(hwnd);
                 else if (wParam == HOTKEY_PLAYBACK) TogglePlayback(hwnd);
@@ -873,7 +892,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             // Load a .rec dropped onto the window.
             HDROP drop = (HDROP)wParam;
             wchar_t path[MAX_PATH] = {0};
-            if (DragQueryFileW(drop, 0, path, MAX_PATH) && g_app.engine && !MacroInUse()) {
+            if (DragQueryFileW(drop, 0, path, MAX_PATH) && g_app.engine && !MacroInUse()
+                && OfferToSaveRecording(hwnd) && !MacroInUse()) {
                 if (g_app.engine->LoadMacro(path)) {
                     g_app.lastMacroPath = path;
                     SaveSettings();
@@ -895,9 +915,9 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                 return PLAY_NOT_TAKEN;
             std::wstring path((const wchar_t*)cds->lpData, cds->cbData / sizeof(wchar_t));
             path.resize(wcsnlen(path.c_str(), path.size()));
-            // A dialog may hold a copy of the recording to write back later.
+            // A dialog may hold a copy of the recording to write back later. A hand-over never waits on a question.
             if (g_app.isRecording || g_app.isPlaying || g_app.engine->IsPlaybackActive()
-                || !IsWindowEnabled(hwnd))
+                || !IsWindowEnabled(hwnd) || g_app.engine->HasUnsavedEvents())
                 return PLAY_BUSY;
             const FlowEngine::PlayLoad loaded = g_app.engine->LoadMacroToPlay(path);
             if (loaded == FlowEngine::PlayLoad::Invalid) return PLAY_BAD_FILE;
@@ -908,7 +928,16 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             return PLAY_STARTED;
         }
 
+        case WM_QUERYENDSESSION:
+            g_sessionEnding = true;
+            return TRUE;
+
+        case WM_ENDSESSION:
+            if (!wParam) g_sessionEnding = false;   // the shutdown was called off
+            return 0;
+
         case WM_CLOSE:
+            if (!g_sessionEnding && !OfferToSaveRecording(hwnd)) break;
             DestroyWindow(hwnd);
             break;
 
@@ -1074,7 +1103,7 @@ static bool HandPlayToOpenWindow(const std::wstring& macro, StartupLock& startup
                                               SMTO_ABORTIFHUNG, 5000, &result)
         ? (LRESULT)result : PLAY_NOT_TAKEN;
     if (reply == PLAY_BUSY) {
-        MessageBoxW(NULL, L"FLOW is recording, playing or has a dialog open. "
+        MessageBoxW(NULL, L"FLOW is recording, playing, has a dialog open or has an unsaved recording. "
                     L"Finish that, then start the shortcut again.",
                     L"FLOW", MB_OK | MB_ICONWARNING);
     } else if (reply == PLAY_BAD_FILE || reply == PLAY_EMPTY) {
@@ -1271,7 +1300,8 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int nCmdShow) {
     }
     g_app.engine->UninstallHooks();
 
-    RegisterHotkeys();
+    std::string takenHotkey;
+    const bool hotkeysRegistered = RegisterHotkeys(&takenHotkey);
     CreateControls(g_app.hwnd);
     UpdateWindowState();
 
@@ -1287,6 +1317,8 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int nCmdShow) {
 
     // The window answers a handed-over file from here on.
     startup.Release();
+    // Named after the lock goes, so a second start is not kept waiting; the box makes the window busy to it.
+    if (TellTakenAtStart(hotkeysRegistered, launch.play)) ShowHotkeyTaken(g_app.hwnd, takenHotkey);
 
     MSG msg;
     while (GetMessage(&msg, NULL, 0, 0)) {

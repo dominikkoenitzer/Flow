@@ -23,8 +23,7 @@ std::wstring GetSettingsPath() {
     return dir + L"\\settings.cfg";
 }
 
-// UTF-8 <-> wide helpers so the (narrow) settings file can round-trip Unicode
-// file paths for the "reopen last macro" feature.
+// Wide to UTF-8 for lastMacro; Utf8ToWide in Settings.h reads it back.
 static std::string WideToUtf8(const std::wstring& w) {
     if (w.empty()) return {};
     int n = WideCharToMultiByte(CP_UTF8, 0, w.c_str(), (int)w.size(), nullptr, 0, nullptr, nullptr);
@@ -32,18 +31,14 @@ static std::string WideToUtf8(const std::wstring& w) {
     WideCharToMultiByte(CP_UTF8, 0, w.c_str(), (int)w.size(), &s[0], n, nullptr, nullptr);
     return s;
 }
-static std::wstring Utf8ToWide(const std::string& s) {
-    if (s.empty()) return {};
-    int n = MultiByteToWideChar(CP_UTF8, 0, s.c_str(), (int)s.size(), nullptr, 0);
-    std::wstring w((size_t)n, L'\0');
-    MultiByteToWideChar(CP_UTF8, 0, s.c_str(), (int)s.size(), &w[0], n);
-    return w;
-}
 
 // The settings as the file last held them: as read at start, or as last
 // written. SaveSettings compares against it, so a session that changes nothing
 // never writes, and a hand edit made while FLOW runs survives a plain close.
 static std::string g_savedText;
+
+// A file that is there but could not be read at start is left alone: writing would put the defaults over it.
+static SettingsFile g_found = SettingsFile::Missing;
 
 // The file's contents for the settings in g_app.
 static std::string SettingsText() {
@@ -80,92 +75,37 @@ static std::string SettingsText() {
 
 void SaveSettings() {
     std::string text = SettingsText();
-    if (text == g_savedText) return;
+    if (!SettingsToWrite(g_found, text, g_savedText)) return;
     // Text mode, as before.
-    if (WriteFileWhole(GetSettingsPath(), [&](std::ostream& f) { f << text; }, std::ios::out))
+    if (WriteFileWhole(GetSettingsPath(), [&](std::ostream& f) { f << text; }, std::ios::out)) {
         g_savedText = text;
+        g_found = SettingsFile::Read;
+    }
 }
 
 void LoadSettings() {
-    std::ifstream f{std::filesystem::path(GetSettingsPath())};
-    if (!f.is_open()) return;
+    const std::wstring path = GetSettingsPath();
+    std::ifstream f{std::filesystem::path(path)};
+    if (!f.is_open()) {
+        const DWORD attributes = GetFileAttributesW(path.c_str());
+        g_found = UnopenedSettingsFile(attributes, GetLastError());
+        return;
+    }
 
     // The hotkeys are settled together once the file is read, against the ones in place before it.
     const UINT defaults[4] = {g_app.hotkeyRecord, g_app.hotkeyPlayback,
                               g_app.hotkeyClicker, g_app.hotkeyStop};
     UINT hotkeys[4] = {defaults[0], defaults[1], defaults[2], defaults[3]};
 
-    std::string line;
-    while (std::getline(f, line)) {
-        // Strip a trailing carriage return (in case of CRLF files)
-        if (!line.empty() && line.back() == '\r') line.pop_back();
-
-        size_t eq = line.find('=');
-        if (eq == std::string::npos) continue;
-        std::string key = line.substr(0, eq);
-        std::string val = line.substr(eq + 1);
-        if (val.empty()) continue;
-
-        if (key == "playbackSpeed") {
-            double v = atof(val.c_str());
-            if (v >= 0.1 && v <= 100.0) g_app.playbackSpeed = (float)v;
-        } else if (key == "clickInterval") {
-            int v = atoi(val.c_str());
-            if (v >= 1 && v <= 10000) g_app.clickInterval = v;
-        } else if (key == "clickButton") {
-            int v = atoi(val.c_str());
-            if (v >= 0 && v <= 2) g_app.clickButton = v;
-        } else if (key == "clickCount") {
-            int v = atoi(val.c_str());
-            if (v >= 1 && v <= MAX_CLICK_COUNT) g_app.clickCount = v;
-        } else if (key == "clickJitter") {
-            int v = atoi(val.c_str());
-            if (v >= 0 && v <= (int)MAX_CLICK_JITTER) g_app.clickJitter = v;
-        } else if (key == "clickLimit") {
-            int v = atoi(val.c_str());
-            if (v >= 0 && v <= (int)MAX_CLICK_LIMIT) g_app.clickLimit = v;
-        } else if (key == "clickAtPoint") {
-            g_app.clickAtPoint = (atoi(val.c_str()) != 0);
-        } else if (key == "clickX") {
-            g_app.clickX = atoi(val.c_str()); g_app.hasClickPoint = true;
-        } else if (key == "clickY") {
-            g_app.clickY = atoi(val.c_str()); g_app.hasClickPoint = true;
-        } else if (key == "loopCount") {
-            int v = atoi(val.c_str());
-            if (v >= 1 && v <= 999) g_app.loopCount = v;
-        } else if (key == "continuous") {
-            g_app.continuous = (atoi(val.c_str()) != 0);
-        } else if (key == "alwaysOnTop") {
-            g_app.alwaysOnTop = (atoi(val.c_str()) != 0);
-        } else if (key == "humanization") {
-            g_app.humanizationEnabled = (atoi(val.c_str()) != 0);
-        } else if (key == "humanizationStdDev") {
-            double v = atof(val.c_str());
-            if (v >= 0.0 && v <= 1000.0) g_app.humanizationStdDev = v;
-        } else if (key == "hotkeyRecord") {
-            hotkeys[0] = (UINT)atoi(val.c_str());
-        } else if (key == "hotkeyPlayback") {
-            hotkeys[1] = (UINT)atoi(val.c_str());
-        } else if (key == "hotkeyClicker") {
-            hotkeys[2] = (UINT)atoi(val.c_str());
-        } else if (key == "hotkeyStop") {
-            hotkeys[3] = (UINT)atoi(val.c_str());
-        } else if (key == "reopenLastMacro") {
-            g_app.reopenLastMacro = (atoi(val.c_str()) != 0);
-        } else if (key == "lastMacro") {
-            g_app.lastMacroPath = Utf8ToWide(val);
-        } else if (key == "winX") {
-            g_app.winX = atoi(val.c_str()); g_app.hasWinPos = true;
-        } else if (key == "winY") {
-            g_app.winY = atoi(val.c_str()); g_app.hasWinPos = true;
-        }
-    }
+    ReadSettings(f, g_app, hotkeys);
     SettleHotkeys(hotkeys, defaults);
     g_app.hotkeyRecord = hotkeys[0];
     g_app.hotkeyPlayback = hotkeys[1];
     g_app.hotkeyClicker = hotkeys[2];
     g_app.hotkeyStop = hotkeys[3];
     g_savedText = SettingsText();
+    // A read that broke off part way read only some of the file.
+    g_found = f.bad() ? SettingsFile::Unreadable : SettingsFile::Read;
 }
 
 }  // namespace flow::ui

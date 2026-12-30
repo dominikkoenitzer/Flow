@@ -52,7 +52,7 @@
         "h": 1203,
         "dark": false,
         "portrait": true,
-        "alt": "Flow recording, with 310 events in 6.7 seconds"
+        "alt": "Flow recording, with 311 events in 6.8 seconds"
       },
       "detail": {
         "name": "c1",
@@ -138,20 +138,21 @@
       "detail": {
         "name": "c5",
         "w": 389,
-        "h": 230,
+        "h": 293,
         "dark": false,
         "style": "width: 34%"
       }
     }
   ],
   "new": {
-    "label": "Built 24 October 2026",
+    "label": "Built 30 December 2026",
     "version": "",
     "items": [
-      "Trim &amp; Timing in the Settings menu cuts a recording and shortens its pauses. Field text it cannot read is refused.",
-      "<code>FLOW.exe --play</code> plays a macro, and Create Play Shortcut makes a shortcut that does it.",
-      "Two shortcuts started at the same moment open one FLOW.",
-      "A recording made while Trim &amp; Timing is open is kept, and keys held at a trim start are pressed again in their recorded order."
+      "FLOW asks before a recording you have not saved is closed, replaced or cleared.",
+      "A macro clicks and scrolls where it was recorded, also when the pointer was moved in between.",
+      "The clicks line counts double and triple clicks and FLOW's own waits, so it says what the clicker can reach.",
+      "A hotkey another program holds is named, and your old one stays.",
+      "The speed field takes a decimal comma, as in 1,5."
     ]
   },
   "requirements": [

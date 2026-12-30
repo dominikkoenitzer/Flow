@@ -245,7 +245,8 @@ double ScaleGapUs(ULONGLONG gapUs, double speed);
  * @param text The field's text
  * @return The number it starts with, clamped to 0.1 to 100; a decimal comma
  *         reads as a decimal point, and text that is not a number, "nan"
- *         included, gives 0.1 as an empty field does
+ *         or empty, gives 0.1; the field itself keeps its previous speed
+ *         when the text holds no number (see SpeedFieldValue)
  */
 double ParseSpeedText(const wchar_t* text);
 
@@ -323,6 +324,15 @@ public:
  *         millisecond: events inside one millisecond are one gesture.
  */
 double PlaybackGapUs(ULONGLONG gapUs, double speed, HumanizationEngine* humanizer);
+
+/**
+ * @brief What playback hands SendInput for one recorded event
+ * @param event The recorded event
+ * @param desktop The virtual desktop, in screen pixels
+ * @return The input to send. A mouse event goes to its recorded position, so
+ *         a click lands where it was recorded wherever the pointer is.
+ */
+INPUT PlaybackInput(const InputEvent& event, const RECT& desktop);
 
 // ---- auto-clicker options ----
 
@@ -502,6 +512,8 @@ private:
     LONGLONG recordingStartTicks;            ///< Performance counter at the recording start
     LONGLONG counterFrequency;               ///< QueryPerformanceFrequency, fixed at boot
     std::atomic<DWORD> controlKeys[4];       ///< FLOW's own hotkeys, never recorded
+    unsigned long long changeCount = 0;      ///< Bumped on every change to recordedEvents, under recordMutex
+    unsigned long long savedCount = 0;       ///< changeCount when the events were last saved or loaded
     bool skippedPress[5];                    ///< Left/right/middle/X1/X2 press on FLOW left out, so its release is too
 
     // ===== Auto-Clicker System =====
@@ -613,7 +625,7 @@ public:
     
     /**
      * @brief Start recording input events
-     * @note Clears any existing recording
+     * @note Clears any existing recording. Does nothing while playing back.
      */
     void StartRecording();
     
@@ -645,6 +657,12 @@ public:
     void SetControlKeys(DWORD record, DWORD playback, DWORD clicker, DWORD stop);
 
     bool HasRecordedEvents() const { return !recordedEvents.empty(); }
+
+    /**
+     * @brief Whether there are events that changed since they were last saved or loaded
+     * @return false when there are no events, or they are as last saved or loaded
+     */
+    bool HasUnsavedEvents();
 
     /**
      * @brief Get number of recorded events
@@ -682,6 +700,7 @@ public:
     /**
      * @brief Start macro playback
      * @param loops Number of times to loop (-1 for infinite)
+     * @note Does nothing while recording.
      */
     void StartPlayback(int loops = 1);
     

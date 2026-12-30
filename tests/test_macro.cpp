@@ -12,10 +12,12 @@
  */
 #include "doctest.h"
 
+#include "AppState.h"
 #include "FlowEngine.h"
 
 #include <algorithm>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -399,6 +401,128 @@ TEST_CASE("ClearRecording during a recording keeps the events and their start") 
     flow::TestAccess::setBusy(engine, false, false);
     engine.ClearRecording();
     CHECK(engine.GetEventCount() == 0);
+}
+
+TEST_CASE("Record during a run keeps the macro and does not start") {
+    FlowEngine engine;
+    for (int i = 0; i < 10; ++i) pushMouse(engine, WM_MOUSEMOVE, i, i);
+    flow::TestAccess::setBusy(engine, false, true);
+
+    // The run plays from its own copy, so a clear here lost the only one in memory.
+    engine.StartRecording();
+    CHECK_FALSE(engine.IsRecordingActive());
+    CHECK(engine.GetEventCount() == 10);
+
+    flow::ui::AppState app;
+    app.engine = &engine;
+    CHECK_FALSE(flow::ui::RecordMayStart(app));
+
+    engine.StopRecording();
+    flow::TestAccess::setBusy(engine, false, false);
+    CHECK(flow::ui::RecordMayStart(app));
+    CHECK(engine.GetEventCount() == 10);
+}
+
+TEST_CASE("Play during a recording does not start and leaves the recording alone") {
+    FlowEngine engine;
+    flow::TestAccess::setBusy(engine, true, false);
+    pushMouse(engine, WM_LBUTTONDOWN, 1, 1);
+    pushMouse(engine, WM_LBUTTONUP, 1, 1);
+
+    // A run here sent the clicks again while the hooks still took input down.
+    engine.StartPlayback(3);
+    CHECK_FALSE(engine.IsPlaybackActive());
+    engine.StopPlayback();
+    CHECK(engine.GetEventCount() == 2);
+
+    flow::ui::AppState app;
+    app.engine = &engine;
+    CHECK_FALSE(flow::ui::PlayMayStart(app));
+
+    flow::TestAccess::setBusy(engine, false, false);
+    CHECK(flow::ui::PlayMayStart(app));
+    CHECK(engine.GetEventCount() == 2);
+}
+
+TEST_CASE("A stop during a pause sends nothing more") {
+    FlowEngine engine;
+    flow::InputEvent move;
+    move.type = flow::InputEvent::Type::MOUSE_MOVE;
+    move.screenCoords = {3, 7};
+    move.timestampUs = 5000000;   // five seconds in
+    REQUIRE(engine.ReplaceEvents(engine.GetEvents(), {move}));
+
+    engine.StartPlayback(1);
+    flow::HighResTimer::PreciseDelayMs(100);
+    engine.StopPlayback();
+    CHECK_FALSE(engine.IsPlaybackActive());
+
+    // The stop came during the pause, so the move after it was never asked for; without an input desktop the cursor cannot be read.
+    POINT at = {};
+    if (GetCursorPos(&at)) CHECK_FALSE((std::abs(at.x - 3) <= 1 && std::abs(at.y - 7) <= 1));
+}
+
+TEST_CASE("A recording is unsaved from its first event until it is saved or loaded") {
+    ScratchFile file(L"unsaved_track");
+    FlowEngine engine;
+    CHECK_FALSE(engine.HasUnsavedEvents());
+
+    recordSample(engine);
+    CHECK(engine.HasUnsavedEvents());
+
+    // A save that fails keeps it unsaved; one that works marks it saved.
+    CHECK_FALSE(engine.SaveMacro(tempPath(L"no_such_folder") + L"/macro.rec"));
+    CHECK(engine.HasUnsavedEvents());
+    REQUIRE(engine.SaveMacro(file.path));
+    CHECK_FALSE(engine.HasUnsavedEvents());
+
+    // One more event after the save is a change again.
+    pushKey(engine, WM_KEYDOWN, 'B');
+    CHECK(engine.HasUnsavedEvents());
+
+    // Loading the file puts the saved events back, so nothing is unsaved.
+    REQUIRE(engine.LoadMacro(file.path));
+    CHECK_FALSE(engine.HasUnsavedEvents());
+
+    // A file that does not load leaves the state as it was.
+    pushKey(engine, WM_KEYUP, 'B');
+    CHECK_FALSE(engine.LoadMacro(tempPath(L"does_not_exist")));
+    CHECK(engine.HasUnsavedEvents());
+
+    // A cleared recording has nothing left to lose.
+    engine.ClearRecording();
+    CHECK_FALSE(engine.HasUnsavedEvents());
+}
+
+TEST_CASE("A trim of a saved recording is unsaved until saved again") {
+    ScratchFile file(L"unsaved_trim");
+    FlowEngine engine;
+    recordSample(engine);
+    REQUIRE(engine.SaveMacro(file.path));
+    REQUIRE_FALSE(engine.HasUnsavedEvents());
+
+    const auto opened = engine.GetEvents();
+    const std::vector<InputEvent> trimmed(opened.begin() + 1, opened.end());
+    REQUIRE(engine.ReplaceEvents(opened, trimmed));
+    CHECK(engine.HasUnsavedEvents());
+
+    // A trim refused because the recording changed leaves the state alone.
+    REQUIRE(engine.SaveMacro(file.path));
+    CHECK_FALSE(engine.ReplaceEvents(opened, trimmed));
+    CHECK_FALSE(engine.HasUnsavedEvents());
+}
+
+TEST_CASE("A macro handed over by --play is saved as loaded") {
+    ScratchFile file(L"unsaved_play");
+    FlowEngine recorder;
+    recordSample(recorder);
+    REQUIRE(recorder.SaveMacro(file.path));
+
+    FlowEngine player;
+    pushKey(player, WM_KEYDOWN, 'C');
+    REQUIRE(player.HasUnsavedEvents());
+    REQUIRE(player.LoadMacroToPlay(file.path) == FlowEngine::PlayLoad::Loaded);
+    CHECK_FALSE(player.HasUnsavedEvents());
 }
 
 TEST_CASE("A macro survives a save and load round trip byte for byte") {

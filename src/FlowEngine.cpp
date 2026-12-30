@@ -415,6 +415,7 @@ void FlowEngine::OnMouseEvent(WPARAM wParam, MSLLHOOKSTRUCT* mouseStruct) {
 
     std::lock_guard<std::mutex> lock(recordMutex);
     recordedEvents.push_back(event);
+    ++changeCount;
 }
 
 void FlowEngine::OnKeyboardEvent(WPARAM wParam, KBDLLHOOKSTRUCT* keyStruct) {
@@ -447,12 +448,14 @@ void FlowEngine::OnKeyboardEvent(WPARAM wParam, KBDLLHOOKSTRUCT* keyStruct) {
 
     std::lock_guard<std::mutex> lock(recordMutex);
     recordedEvents.push_back(event);
+    ++changeCount;
 }
 
 // ---- recording control ----
 
 void FlowEngine::StartRecording() {
-    if (isRecording.load()) return;
+    // A run plays from its own copy, so clearing the macro under it would lose the only one in memory.
+    if (isRecording.load() || isPlaying.load()) return;
 
     // Low-level hooks are only needed while recording. Installing them on demand
     // (instead of for the whole app lifetime) means FLOW intercepts zero system
@@ -479,6 +482,12 @@ void FlowEngine::ClearRecording() {
     if (isRecording.load()) return;
     std::lock_guard<std::mutex> lock(recordMutex);
     recordedEvents.clear();
+    ++changeCount;
+}
+
+bool FlowEngine::HasUnsavedEvents() {
+    std::lock_guard<std::mutex> lock(recordMutex);
+    return !recordedEvents.empty() && changeCount != savedCount;
 }
 
 std::vector<InputEvent> FlowEngine::GetEvents() {
@@ -500,6 +509,7 @@ bool FlowEngine::ReplaceEvents(const std::vector<InputEvent>& from, std::vector<
     if (!std::equal(recordedEvents.begin(), recordedEvents.end(), from.begin(), from.end(), SameEvent))
         return false;
     recordedEvents = std::move(events);
+    ++changeCount;
     return true;
 }
 
@@ -575,6 +585,7 @@ std::vector<InputEvent> TrimAndRetime(const std::vector<InputEvent>& events,
     const InputEvent* buttonPress[5] = {};
     const InputEvent* keyPress[256] = {};
     const InputEvent* lastMove = nullptr;
+    const InputEvent* lastMouse = nullptr;   // the last mouse event of any kind: where the cursor is
 
     ULONGLONG lastUs = trim.startUs;   // original time of the event before
     ULONGLONG atUs = 0;                // its time in the result
@@ -598,7 +609,13 @@ std::vector<InputEvent> TrimAndRetime(const std::vector<InputEvent>& events,
             for (const InputEvent* press : keyPress)
                 if (press) held.push_back(press);
             std::sort(held.begin(), held.end());   // all point into `events`
-            for (const InputEvent* press : held) add(*press, 0);
+            for (const InputEvent* press : held) {
+                // Playback clicks at a button's own position, so a held drag goes on from the cursor.
+                InputEvent again = *press;
+                bool down = false;
+                if (ButtonOf(again.type, down) >= 0) again.screenCoords = lastMouse->screenCoords;
+                add(again, 0);
+            }
         }
 
         // Whether this press is now held, or this release lets one go.
@@ -615,6 +632,10 @@ std::vector<InputEvent> TrimAndRetime(const std::vector<InputEvent>& events,
         } else if (event.type == EventType::MOUSE_MOVE) {
             lastMove = &event;
         }
+        if (button >= 0 || event.type == EventType::MOUSE_MOVE || event.type == EventType::MOUSE_WHEEL
+            || event.type == EventType::MOUSE_HWHEEL) {
+            lastMouse = &event;
+        }
 
         if (!inSpan) continue;
         // A hand-edited file may run backwards; such an event plays at once.
@@ -628,6 +649,7 @@ std::vector<InputEvent> TrimAndRetime(const std::vector<InputEvent>& events,
         if (!buttonPress[b]) continue;
         InputEvent up = *buttonPress[b];
         up.type = BUTTON_UP[b];
+        up.screenCoords = lastMouse->screenCoords;
         add(up, 0);
     }
     for (int vk = 0; vk < 256; ++vk) {
@@ -763,7 +785,76 @@ void FlowEngine::StopAutoClicker() {
 
 // ---- macro playback ----
 
+INPUT PlaybackInput(const InputEvent& event, const RECT& desktop) {
+    INPUT input = {};
+    if (event.type == InputEvent::Type::KEY_DOWN || event.type == InputEvent::Type::KEY_UP) {
+        input.type = INPUT_KEYBOARD;
+        input.ki.wVk = static_cast<WORD>(event.virtualKeyCode);
+        input.ki.wScan = static_cast<WORD>(event.scanCode);
+        input.ki.dwFlags = event.type == InputEvent::Type::KEY_UP ? KEYEVENTF_KEYUP : 0;
+        if (event.flags & LLKHF_EXTENDED) {
+            input.ki.dwFlags |= KEYEVENTF_EXTENDEDKEY;
+        }
+        return input;
+    }
+
+    // Every mouse event moves to where it was recorded first; the pointer may rest anywhere when playback starts.
+    input.type = INPUT_MOUSE;
+    const LONG vW = desktop.right - desktop.left;
+    const LONG vH = desktop.bottom - desktop.top;
+
+    // Convert screen coordinates to normalized 0-65535 range
+    // Add 0.5 for rounding, ensure width/height are > 0
+    double normX = (vW > 1) ? (double)(event.screenCoords.x - desktop.left) / (vW - 1) : 0.0;
+    double normY = (vH > 1) ? (double)(event.screenCoords.y - desktop.top) / (vH - 1) : 0.0;
+
+    // Clamp to valid range and scale to 0-65535
+    normX = (normX < 0.0) ? 0.0 : (normX > 1.0) ? 1.0 : normX;
+    normY = (normY < 0.0) ? 0.0 : (normY > 1.0) ? 1.0 : normY;
+
+    input.mi.dx = (LONG)(normX * 65535.0 + 0.5);
+    input.mi.dy = (LONG)(normY * 65535.0 + 0.5);
+    input.mi.dwFlags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK;
+
+    switch (event.type) {
+        case InputEvent::Type::MOUSE_LEFT_DOWN:   input.mi.dwFlags |= MOUSEEVENTF_LEFTDOWN; break;
+        case InputEvent::Type::MOUSE_LEFT_UP:     input.mi.dwFlags |= MOUSEEVENTF_LEFTUP; break;
+        case InputEvent::Type::MOUSE_RIGHT_DOWN:  input.mi.dwFlags |= MOUSEEVENTF_RIGHTDOWN; break;
+        case InputEvent::Type::MOUSE_RIGHT_UP:    input.mi.dwFlags |= MOUSEEVENTF_RIGHTUP; break;
+        case InputEvent::Type::MOUSE_MIDDLE_DOWN: input.mi.dwFlags |= MOUSEEVENTF_MIDDLEDOWN; break;
+        case InputEvent::Type::MOUSE_MIDDLE_UP:   input.mi.dwFlags |= MOUSEEVENTF_MIDDLEUP; break;
+
+        case InputEvent::Type::MOUSE_WHEEL:
+        case InputEvent::Type::MOUSE_HWHEEL:
+            input.mi.dwFlags |= event.type == InputEvent::Type::MOUSE_WHEEL
+                                    ? MOUSEEVENTF_WHEEL : MOUSEEVENTF_HWHEEL;
+            // mouseData is a DWORD, but a wheel delta in it is signed.
+            input.mi.mouseData = static_cast<DWORD>(event.mouseData);
+            break;
+
+        case InputEvent::Type::MOUSE_X1_DOWN:
+        case InputEvent::Type::MOUSE_X1_UP:
+        case InputEvent::Type::MOUSE_X2_DOWN:
+        case InputEvent::Type::MOUSE_X2_UP: {
+            const bool first = event.type == InputEvent::Type::MOUSE_X1_DOWN
+                            || event.type == InputEvent::Type::MOUSE_X1_UP;
+            const bool down = event.type == InputEvent::Type::MOUSE_X1_DOWN
+                           || event.type == InputEvent::Type::MOUSE_X2_DOWN;
+            input.mi.dwFlags |= down ? MOUSEEVENTF_XDOWN : MOUSEEVENTF_XUP;
+            input.mi.mouseData = first ? XBUTTON1 : XBUTTON2;
+            break;
+        }
+
+        default:
+            break;
+    }
+    return input;
+}
+
 void FlowEngine::StartPlayback(int loops) {
+    // The hooks would take the replayed input down into the recording being made.
+    if (isRecording.load()) return;
+
     if (isPlaying.load()) {
         StopPlayback(); // Ensure any existing playback is stopped
         Sleep(50);
@@ -838,128 +929,29 @@ void FlowEngine::PlaybackThreadFunction() {
                 dueUs += PlaybackGapUs(gap, playbackSpeed.load(),
                                        humanizationEnabled.load() ? &humanizer : nullptr);
                 timer.WaitUntilMicroseconds(static_cast<LONGLONG>(dueUs), &shouldStopPlayback);
+                // A stop during the wait ends the run before this event, not after it.
+                if (shouldStopPlayback.load()) break;
             }
 
-            INPUT input = {};
+            // Use virtual screen coordinates for multi-monitor support
+            const int vX = GetSystemMetrics(SM_XVIRTUALSCREEN);
+            const int vY = GetSystemMetrics(SM_YVIRTUALSCREEN);
+            const RECT desktop = { vX, vY, vX + GetSystemMetrics(SM_CXVIRTUALSCREEN),
+                                   vY + GetSystemMetrics(SM_CYVIRTUALSCREEN) };
+            INPUT input = PlaybackInput(event, desktop);
+            SendInput(1, &input, sizeof(INPUT));
 
-            switch (event.type) {
-                case InputEvent::Type::MOUSE_MOVE: {
-                    input.type = INPUT_MOUSE;
-                    // Use virtual screen coordinates for multi-monitor support
-                    int vX = GetSystemMetrics(SM_XVIRTUALSCREEN);
-                    int vY = GetSystemMetrics(SM_YVIRTUALSCREEN);
-                    int vW = GetSystemMetrics(SM_CXVIRTUALSCREEN);
-                    int vH = GetSystemMetrics(SM_CYVIRTUALSCREEN);
-                    
-                    // Convert screen coordinates to normalized 0-65535 range
-                    // Add 0.5 for rounding, ensure width/height are > 0
-                    double normX = (vW > 1) ? (double)(event.screenCoords.x - vX) / (vW - 1) : 0.0;
-                    double normY = (vH > 1) ? (double)(event.screenCoords.y - vY) / (vH - 1) : 0.0;
-                    
-                    // Clamp to valid range and scale to 0-65535
-                    normX = (normX < 0.0) ? 0.0 : (normX > 1.0) ? 1.0 : normX;
-                    normY = (normY < 0.0) ? 0.0 : (normY > 1.0) ? 1.0 : normY;
-                    
-                    input.mi.dx = (LONG)(normX * 65535.0 + 0.5);
-                    input.mi.dy = (LONG)(normY * 65535.0 + 0.5);
-                    input.mi.dwFlags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK;
-                    SendInput(1, &input, sizeof(INPUT));
-                    break;
+            bool down = false;
+            const int button = ButtonOf(event.type, down);
+            if (button >= 0) {
+                buttonHeld[button] = down;
+            } else if (event.virtualKeyCode < 256) {
+                if (event.type == InputEvent::Type::KEY_DOWN) {
+                    keyHeld[event.virtualKeyCode] = { true, input.ki.wScan,
+                                                      (event.flags & LLKHF_EXTENDED) != 0 };
+                } else if (event.type == InputEvent::Type::KEY_UP) {
+                    keyHeld[event.virtualKeyCode].held = false;
                 }
-
-                case InputEvent::Type::MOUSE_LEFT_DOWN:
-                    input.type = INPUT_MOUSE;
-                    input.mi.dwFlags = MOUSEEVENTF_LEFTDOWN;
-                    SendInput(1, &input, sizeof(INPUT));
-                    buttonHeld[0] = true;
-                    break;
-
-                case InputEvent::Type::MOUSE_LEFT_UP:
-                    input.type = INPUT_MOUSE;
-                    input.mi.dwFlags = MOUSEEVENTF_LEFTUP;
-                    SendInput(1, &input, sizeof(INPUT));
-                    buttonHeld[0] = false;
-                    break;
-
-                case InputEvent::Type::MOUSE_RIGHT_DOWN:
-                    input.type = INPUT_MOUSE;
-                    input.mi.dwFlags = MOUSEEVENTF_RIGHTDOWN;
-                    SendInput(1, &input, sizeof(INPUT));
-                    buttonHeld[1] = true;
-                    break;
-
-                case InputEvent::Type::MOUSE_RIGHT_UP:
-                    input.type = INPUT_MOUSE;
-                    input.mi.dwFlags = MOUSEEVENTF_RIGHTUP;
-                    SendInput(1, &input, sizeof(INPUT));
-                    buttonHeld[1] = false;
-                    break;
-
-                case InputEvent::Type::MOUSE_MIDDLE_DOWN:
-                    input.type = INPUT_MOUSE;
-                    input.mi.dwFlags = MOUSEEVENTF_MIDDLEDOWN;
-                    SendInput(1, &input, sizeof(INPUT));
-                    buttonHeld[2] = true;
-                    break;
-
-                case InputEvent::Type::MOUSE_MIDDLE_UP:
-                    input.type = INPUT_MOUSE;
-                    input.mi.dwFlags = MOUSEEVENTF_MIDDLEUP;
-                    SendInput(1, &input, sizeof(INPUT));
-                    buttonHeld[2] = false;
-                    break;
-
-                case InputEvent::Type::MOUSE_WHEEL:
-                case InputEvent::Type::MOUSE_HWHEEL:
-                    input.type = INPUT_MOUSE;
-                    input.mi.dwFlags = event.type == InputEvent::Type::MOUSE_WHEEL
-                                           ? MOUSEEVENTF_WHEEL : MOUSEEVENTF_HWHEEL;
-                    // mouseData is a DWORD, but a wheel delta in it is signed.
-                    input.mi.mouseData = static_cast<DWORD>(event.mouseData);
-                    SendInput(1, &input, sizeof(INPUT));
-                    break;
-
-                case InputEvent::Type::MOUSE_X1_DOWN:
-                case InputEvent::Type::MOUSE_X1_UP:
-                case InputEvent::Type::MOUSE_X2_DOWN:
-                case InputEvent::Type::MOUSE_X2_UP: {
-                    const bool first = event.type == InputEvent::Type::MOUSE_X1_DOWN
-                                    || event.type == InputEvent::Type::MOUSE_X1_UP;
-                    const bool down = event.type == InputEvent::Type::MOUSE_X1_DOWN
-                                   || event.type == InputEvent::Type::MOUSE_X2_DOWN;
-                    input.type = INPUT_MOUSE;
-                    input.mi.dwFlags = down ? MOUSEEVENTF_XDOWN : MOUSEEVENTF_XUP;
-                    input.mi.mouseData = first ? XBUTTON1 : XBUTTON2;
-                    SendInput(1, &input, sizeof(INPUT));
-                    buttonHeld[first ? 3 : 4] = down;
-                    break;
-                }
-
-                case InputEvent::Type::KEY_DOWN:
-                    input.type = INPUT_KEYBOARD;
-                    input.ki.wVk = static_cast<WORD>(event.virtualKeyCode);
-                    input.ki.wScan = static_cast<WORD>(event.scanCode);
-                    input.ki.dwFlags = (event.flags & LLKHF_EXTENDED) ? KEYEVENTF_EXTENDEDKEY : 0;
-                    SendInput(1, &input, sizeof(INPUT));
-                    if (event.virtualKeyCode < 256) {
-                        keyHeld[event.virtualKeyCode] = { true, input.ki.wScan,
-                                                          (event.flags & LLKHF_EXTENDED) != 0 };
-                    }
-                    break;
-
-                case InputEvent::Type::KEY_UP:
-                    input.type = INPUT_KEYBOARD;
-                    input.ki.wVk = static_cast<WORD>(event.virtualKeyCode);
-                    input.ki.wScan = static_cast<WORD>(event.scanCode);
-                    input.ki.dwFlags = KEYEVENTF_KEYUP;
-                    if (event.flags & LLKHF_EXTENDED) {
-                        input.ki.dwFlags |= KEYEVENTF_EXTENDEDKEY;
-                    }
-                    SendInput(1, &input, sizeof(INPUT));
-                    if (event.virtualKeyCode < 256) {
-                        keyHeld[event.virtualKeyCode].held = false;
-                    }
-                    break;
             }
         }
 
@@ -1037,8 +1029,10 @@ bool FlowEngine::SaveMacro(const std::wstring& filename) {
     std::string bytes = "FLOW";
     put<uint64_t>(bytes, MACRO_VERSION_MARKER);
     put<uint32_t>(bytes, MACRO_FORMAT_VERSION);
+    unsigned long long writing = 0;
     {
         std::lock_guard<std::mutex> lock(recordMutex);
+        writing = changeCount;
         put<uint64_t>(bytes, recordedEvents.size());
         for (const auto& event : recordedEvents) {
             put<uint32_t>(bytes, static_cast<uint32_t>(event.type));
@@ -1052,9 +1046,14 @@ bool FlowEngine::SaveMacro(const std::wstring& filename) {
         }
     }
 
-    return WriteFileWhole(filename, [&](std::ostream& out) {
+    const bool written = WriteFileWhole(filename, [&](std::ostream& out) {
         out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
     });
+    if (!written) return false;
+    // Events recorded while the file was written are not in it, so they stay unsaved.
+    std::lock_guard<std::mutex> lock(recordMutex);
+    savedCount = writing;
+    return true;
 }
 
 bool WriteFileWhole(const std::wstring& path, const FileWriter& write, std::ios::openmode mode) {
@@ -1190,6 +1189,7 @@ bool FlowEngine::LoadMacro(const std::wstring& filename) {
 
     std::lock_guard<std::mutex> lock(recordMutex);
     recordedEvents.swap(loaded);
+    savedCount = ++changeCount;
     return true;
 }
 
@@ -1201,6 +1201,7 @@ FlowEngine::PlayLoad FlowEngine::LoadMacroToPlay(const std::wstring& filename) {
 
     std::lock_guard<std::mutex> lock(recordMutex);
     recordedEvents.swap(loaded);
+    savedCount = ++changeCount;
     return PlayLoad::Loaded;
 }
 
