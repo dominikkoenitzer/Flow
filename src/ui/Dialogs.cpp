@@ -323,7 +323,12 @@ LRESULT CALLBACK HotkeyDialogWndProc(HWND hDlg, UINT msg, WPARAM wParam, LPARAM 
 LRESULT CALLBACK HotkeyEditProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam, UINT_PTR uIdSubclass, DWORD_PTR dwRefData) {
     (void)uIdSubclass;
     (void)dwRefData;
-    if (UINT vk = HotkeyFieldKey(msg, wParam, lParam)) {
+    static const AppState defaults;   // the hotkeys FLOW starts with
+    const UINT own = hwnd == g_hHotkeyRecordEdit   ? defaults.hotkeyRecord
+                   : hwnd == g_hHotkeyPlaybackEdit ? defaults.hotkeyPlayback
+                   : hwnd == g_hHotkeyClickerEdit  ? defaults.hotkeyClicker
+                   : hwnd == g_hHotkeyStopEdit     ? defaults.hotkeyStop : 0;
+    if (UINT vk = HotkeyFieldKey(msg, wParam, lParam, own)) {
         if (hwnd == g_hHotkeyRecordEdit)        g_tempHotkeyRecord = vk;
         else if (hwnd == g_hHotkeyPlaybackEdit) g_tempHotkeyPlayback = vk;
         else if (hwnd == g_hHotkeyClickerEdit)  g_tempHotkeyClicker = vk;

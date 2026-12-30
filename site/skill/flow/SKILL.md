@@ -27,7 +27,7 @@ The hotkeys work in any window. Defaults:
 | Start or stop the auto-clicker | F6 |
 | Stop everything (recording, playback and clicker) | Pause |
 
-To change them: Settings, then Customize Hotkeys, click a field and press the new key. The fields take F1 to F12, A to Z and 0 to 9, without Ctrl, Alt or Shift, and the four keys must differ. Flow leaves its own hotkeys out of a recording, and clicks on Flow's own window are not recorded either.
+To change them: Settings, then Customize Hotkeys, click a field and press the new key. The fields take F1 to F12, A to Z and 0 to 9, without Ctrl, Alt or Shift, and the four keys must differ. The stop field also takes Pause, its default. Flow leaves its own hotkeys out of a recording, and clicks on Flow's own window are not recorded either.
 
 ## Recording and playback
 

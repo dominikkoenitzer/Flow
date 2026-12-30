@@ -180,3 +180,20 @@ TEST_CASE("Swapped keys are not a clash") {
     SettleHotkeys(keys, kDefaults);
     check_keys(keys, VK_F9, VK_F8, VK_F6, VK_PAUSE);
 }
+
+TEST_CASE("A hotkey field takes its own action's default, Pause for stop included") {
+    // Stop changed to F11 and saved: pressing Pause in the stop field must set it back.
+    CHECK(HotkeyFieldKey(WM_KEYDOWN, VK_PAUSE, 0, VK_PAUSE) == VK_PAUSE);
+    CHECK(HotkeyFieldKey(WM_KEYDOWN, VK_F8, 0, VK_F8) == VK_F8);
+}
+
+TEST_CASE("A hotkey field takes another action's default only if the dialog's keys include it") {
+    CHECK(HotkeyFieldKey(WM_KEYDOWN, VK_PAUSE, 0, VK_F8) == 0);
+    CHECK(HotkeyFieldKey(WM_KEYDOWN, VK_SPACE, 0, VK_PAUSE) == 0);
+    CHECK(HotkeyFieldKey(WM_KEYDOWN, VK_F9, 0, VK_PAUSE) == VK_F9);
+}
+
+TEST_CASE("Pause in its own field is still a press, not a release or an Alt key") {
+    CHECK(HotkeyFieldKey(WM_KEYUP, VK_PAUSE, 0, VK_PAUSE) == 0);
+    CHECK(HotkeyFieldKey(WM_SYSKEYDOWN, VK_PAUSE, kAltDown, VK_PAUSE) == 0);
+}

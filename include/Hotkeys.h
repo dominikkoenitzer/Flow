@@ -22,7 +22,7 @@ struct HotkeyBinding {
     UINT vk;
 };
 
-/** The keys the hotkey dialog accepts: F1 to F12, A to Z and 0 to 9. */
+/** The keys the hotkey dialog accepts: F1 to F12, A to Z and 0 to 9, besides a field's own default. */
 inline bool IsHotkeyKey(UINT vk) {
     return (vk >= VK_F1 && vk <= VK_F12) ||
            (vk >= 'A' && vk <= 'Z') ||
@@ -31,15 +31,15 @@ inline bool IsHotkeyKey(UINT vk) {
 
 /**
  * The key a hotkey field takes from a keyboard message, or 0 when the message
- * does not set one. Only F1 to F12, A to Z and 0 to 9 are taken. F10 arrives
+ * does not set one. Only F1 to F12, A to Z, 0 to 9 and `ownDefault` are taken. F10 arrives
  * as WM_SYSKEYDOWN without Alt; a key pressed with Alt stays with the dialog.
  */
-inline UINT HotkeyFieldKey(UINT msg, WPARAM wParam, LPARAM lParam) {
+inline UINT HotkeyFieldKey(UINT msg, WPARAM wParam, LPARAM lParam, UINT ownDefault = 0) {
     const bool press = msg == WM_KEYDOWN ||
                        (msg == WM_SYSKEYDOWN && !(HIWORD(lParam) & KF_ALTDOWN));
     if (!press) return 0;
     const UINT vk = (UINT)wParam;
-    return IsHotkeyKey(vk) ? vk : 0;
+    return IsHotkeyKey(vk) || (ownDefault != 0 && vk == ownDefault) ? vk : 0;
 }
 
 /**
