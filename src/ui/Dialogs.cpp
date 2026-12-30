@@ -343,6 +343,17 @@ LRESULT CALLBACK HotkeyEditProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
     return DefSubclassProc(hwnd, msg, wParam, lParam);
 }
 
+bool HotkeyDialogOpen() {
+    return g_hHotkeyRecordEdit != NULL;
+}
+
+void GiveKeyToHotkeyDialog(UINT vk) {
+    HWND focus = GetFocus();
+    if (focus && (focus == g_hHotkeyRecordEdit || focus == g_hHotkeyPlaybackEdit
+                  || focus == g_hHotkeyClickerEdit || focus == g_hHotkeyStopEdit))
+        SendMessageW(focus, WM_KEYDOWN, vk, 0);
+}
+
 void ShowCustomizeHotkeysDialog(HWND hwnd) {
     // Initialize temp hotkeys with current values
     g_tempHotkeyRecord = g_app.hotkeyRecord;

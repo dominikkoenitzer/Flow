@@ -18,6 +18,12 @@ namespace flow::ui {
  */
 void ShowCustomizeHotkeysDialog(HWND hwnd);
 
+/** Whether the hotkey dialog is open. */
+bool HotkeyDialogOpen();
+
+/** Hand `vk` to the hotkey dialog's focused key field as a key press, as if no hotkey held it. */
+void GiveKeyToHotkeyDialog(UINT vk);
+
 /** Version, author and licence. */
 void ShowAboutDialog(HWND hwnd);
 

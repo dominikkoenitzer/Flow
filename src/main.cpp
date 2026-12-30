@@ -871,6 +871,12 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             break;
 
         case WM_HOTKEY:
+            // The hotkey dialog's fields take the keys it holds; Stop still ends what is running.
+            if (UseOfHotkey(HotkeyDialogOpen(), wParam == HOTKEY_STOP, MacroInUse() || g_app.isClicking
+                            || g_app.engine->IsClickerActive()) == HotkeyUse::ToField) {
+                GiveKeyToHotkeyDialog(HIWORD(lParam));
+                break;
+            }
             RunHotkey(FocusedControl(hwnd), [hwnd](int id) { ApplyFocusedEdit(hwnd, id); }, [hwnd, wParam] {
                 if (wParam == HOTKEY_RECORD) ToggleRecording(hwnd);
                 else if (wParam == HOTKEY_PLAYBACK) TogglePlayback(hwnd);

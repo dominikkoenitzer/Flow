@@ -66,6 +66,14 @@ int RegisterBindings(const std::array<HotkeyBinding, 4>& bindings, Register reg)
 bool RegisterHotkeys(std::string* taken = nullptr);
 void UnregisterHotkeys();
 
+/** What a hotkey press does: its own action, or, while the hotkey dialog is open, a key press for the focused field. */
+enum class HotkeyUse { Run, ToField };
+
+/** While the dialog is open the fields get the keys and nothing runs, except that Stop still ends a recording, run or clicker already on. */
+inline HotkeyUse UseOfHotkey(bool dialogOpen, bool isStop, bool busy) {
+    return dialogOpen && !(isStop && busy) ? HotkeyUse::ToField : HotkeyUse::Run;
+}
+
 /** Whether a start names a taken hotkey: not in a --play run, where the box could take the focus from the macro. */
 inline bool TellTakenAtStart(bool registered, bool play) {
     return !registered && !play;
