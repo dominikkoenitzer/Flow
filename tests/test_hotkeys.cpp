@@ -197,3 +197,14 @@ TEST_CASE("Pause in its own field is still a press, not a release or an Alt key"
     CHECK(HotkeyFieldKey(WM_KEYUP, VK_PAUSE, 0, VK_PAUSE) == 0);
     CHECK(HotkeyFieldKey(WM_SYSKEYDOWN, VK_PAUSE, kAltDown, VK_PAUSE) == 0);
 }
+
+TEST_CASE("A start names a hotkey another program holds") {
+    // Another program holds Pause: a normal start says so instead of starting silently.
+    CHECK(flow::ui::TellTakenAtStart(false, false));
+    CHECK_FALSE(flow::ui::TellTakenAtStart(true, false));
+}
+
+TEST_CASE("A --play run is not held up by the taken-hotkey notice") {
+    CHECK_FALSE(flow::ui::TellTakenAtStart(false, true));
+    CHECK_FALSE(flow::ui::TellTakenAtStart(true, true));
+}

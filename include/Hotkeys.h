@@ -66,6 +66,11 @@ int RegisterBindings(const std::array<HotkeyBinding, 4>& bindings, Register reg)
 bool RegisterHotkeys(std::string* taken = nullptr);
 void UnregisterHotkeys();
 
+/** Whether a start names a taken hotkey: not in a --play run, where the box could take the focus from the macro. */
+inline bool TellTakenAtStart(bool registered, bool play) {
+    return !registered && !play;
+}
+
 /** Tell the user that another program holds `key`, so FLOW could not take it. */
 void ShowHotkeyTaken(HWND owner, const std::string& key);
 

@@ -1264,7 +1264,8 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int nCmdShow) {
     }
     g_app.engine->UninstallHooks();
 
-    RegisterHotkeys();
+    std::string takenHotkey;
+    const bool hotkeysRegistered = RegisterHotkeys(&takenHotkey);
     CreateControls(g_app.hwnd);
     UpdateWindowState();
 
@@ -1280,6 +1281,8 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int nCmdShow) {
 
     // The window answers a handed-over file from here on.
     startup.Release();
+    // Named after the lock goes, so a second start is not kept waiting; the box makes the window busy to it.
+    if (TellTakenAtStart(hotkeysRegistered, launch.play)) ShowHotkeyTaken(g_app.hwnd, takenHotkey);
 
     MSG msg;
     while (GetMessage(&msg, NULL, 0, 0)) {
